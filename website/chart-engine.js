@@ -213,9 +213,41 @@
     setLocale(loc) {
       if (window.KTRADE_DATA.locales[loc]) {
         this.state.locale = loc;
-        const sel = this.root.querySelector("[data-kt-locale]");
-        if (sel) sel.value = loc;
+        this.syncDropdown("locale", loc);
         this.applyLocaleLabels();
+      }
+    }
+
+    syncDropdown(kind, value) {
+      const dd = this.root.querySelector(`[data-kt-dd='${kind}']`);
+      if (!dd) return;
+      let activeBtn = null;
+      dd.querySelectorAll("[data-kt-opt]").forEach((btn) => {
+        const match = btn.dataset.ktOpt === value;
+        btn.setAttribute("aria-selected", match ? "true" : "false");
+        if (match) activeBtn = btn;
+      });
+      if (!activeBtn) return;
+      const valEl = dd.querySelector("[data-kt-dd-val]");
+      if (kind === "symbol") {
+        if (valEl) valEl.textContent = value;
+        const exEl = dd.querySelector("[data-kt-sym-ex]");
+        if (exEl) exEl.textContent = activeBtn.dataset.ex || "";
+        const avEl = dd.querySelector("[data-kt-sym-av]");
+        if (avEl) {
+          avEl.textContent = activeBtn.dataset.av || value[0];
+          avEl.style.background = activeBtn.dataset.col || "#4D60FD";
+          avEl.style.color = value === "BNBUSDT" ? "#111111" : "#ffffff";
+        }
+      } else if (kind === "style") {
+        const lbl = activeBtn.querySelector(".kt-dd-lbl");
+        if (valEl && lbl) valEl.textContent = lbl.textContent;
+        const icSlot = dd.querySelector("[data-kt-style-icon]");
+        const badgeSvg = activeBtn.querySelector(".kt-dd-badge svg");
+        if (icSlot && badgeSvg) icSlot.innerHTML = badgeSvg.outerHTML;
+      } else if (kind === "locale") {
+        const lbl = activeBtn.querySelector(".kt-dd-lbl");
+        if (valEl && lbl) valEl.textContent = lbl.textContent;
       }
     }
 
@@ -230,11 +262,14 @@
       setTxt("[data-kt-lbl='replay']", d.replay);
       setTxt("[data-kt-lbl='draw']", d.draw);
       setTxt("[data-kt-lbl='clear']", d.clear);
-      const styleSel = this.root.querySelector("[data-kt-style]");
-      if (styleSel) {
-        Array.from(styleSel.options).forEach((o) => {
-          if (d.styles[o.value]) o.textContent = d.styles[o.value];
+      const styleDd = this.root.querySelector("[data-kt-dd='style']");
+      if (styleDd) {
+        styleDd.querySelectorAll("[data-kt-opt]").forEach((btn) => {
+          const v = btn.dataset.ktOpt;
+          const lbl = btn.querySelector(".kt-dd-lbl");
+          if (lbl && d.styles[v]) lbl.textContent = d.styles[v];
         });
+        this.syncDropdown("style", this.state.style);
       }
     }
 
@@ -243,14 +278,94 @@
         const el = this.root.querySelector(sel);
         if (el) el.addEventListener(ev, fn);
       };
-      on("[data-kt-symbol]", "change", (e) => {
-        this.state.symbol = e.target.value;
-        this.gridSymbols[0] = e.target.value;
-        this.state.drawings = [];
-        this.state.drawDraft = null;
+
+      const closeAllDd = (except = null) => {
+        this.root.querySelectorAll("[data-kt-dd]").forEach((dd) => {
+          if (dd === except) return;
+          const m = dd.querySelector("[data-kt-dd-menu]");
+          const t = dd.querySelector("[data-kt-dd-trigger]");
+          if (m) m.hidden = true;
+          if (t) t.setAttribute("aria-expanded", "false");
+        });
+      };
+
+      document.addEventListener("kt:close-popovers", (e) => {
+        closeAllDd(e.detail && e.detail.except ? e.detail.except : null);
       });
-      on("[data-kt-style]", "change", (e) => { this.state.style = e.target.value; });
-      on("[data-kt-locale]", "change", (e) => { this.setLocale(e.target.value); });
+      document.addEventListener("click", () => closeAllDd());
+      document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeAllDd(); });
+
+      this.root.querySelectorAll("[data-kt-dd]").forEach((dd) => {
+        const kind = dd.dataset.ktDd;
+        const trigger = dd.querySelector("[data-kt-dd-trigger]");
+        const menu = dd.querySelector("[data-kt-dd-menu]");
+        const opts = () => Array.from(dd.querySelectorAll("[data-kt-opt]"));
+        if (!trigger || !menu) return;
+
+        const openMenu = () => {
+          document.dispatchEvent(new CustomEvent("kt:close-popovers", { detail: { except: dd } }));
+          closeAllDd(dd);
+          menu.hidden = false;
+          trigger.setAttribute("aria-expanded", "true");
+        };
+        const closeMenu = () => {
+          menu.hidden = true;
+          trigger.setAttribute("aria-expanded", "false");
+        };
+        const selectOpt = (val) => {
+          if (kind === "symbol") {
+            this.state.symbol = val;
+            this.gridSymbols[0] = val;
+            this.state.drawings = [];
+            this.state.drawDraft = null;
+            this.syncDropdown("symbol", val);
+          } else if (kind === "style") {
+            this.state.style = val;
+            this.syncDropdown("style", val);
+          } else if (kind === "locale") {
+            this.setLocale(val);
+          }
+          closeMenu();
+        };
+
+        trigger.addEventListener("click", (e) => {
+          e.stopPropagation();
+          if (menu.hidden) openMenu(); else closeMenu();
+        });
+        trigger.addEventListener("keydown", (e) => {
+          if (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            openMenu();
+            const active = menu.querySelector("[aria-selected='true']") || opts()[0];
+            if (active) active.focus();
+          }
+        });
+        menu.addEventListener("click", (e) => e.stopPropagation());
+        menu.addEventListener("keydown", (e) => {
+          const list = opts();
+          const idx = list.indexOf(document.activeElement);
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            list[(idx + 1) % list.length].focus();
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            list[(idx - 1 + list.length) % list.length].focus();
+          } else if (e.key === "Home") {
+            e.preventDefault();
+            list[0].focus();
+          } else if (e.key === "End") {
+            e.preventDefault();
+            list[list.length - 1].focus();
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            closeMenu();
+            trigger.focus();
+          }
+        });
+        opts().forEach((btn) => {
+          btn.addEventListener("click", () => selectOpt(btn.dataset.ktOpt));
+        });
+      });
 
       const toggleBtn = (sel, key) => {
         on(sel, "click", (e) => {
@@ -266,13 +381,13 @@
       on("[data-kt-toggle='layout']", "click", (e) => {
         this.state.layout = this.state.layout === "1x1" ? "2x2" : "1x1";
         e.currentTarget.classList.toggle("is-on", this.state.layout === "2x2");
-        e.currentTarget.textContent = this.state.layout === "2x2" ? "2×2" : "1×1";
+        const lbl = e.currentTarget.querySelector("[data-kt-layout-lbl]");
+        if (lbl) lbl.textContent = this.state.layout === "2x2" ? "2×2" : "1×1";
       });
 
-      on("[data-kt-toggle='theme']", "click", (e) => {
+      on("[data-kt-toggle='theme']", "click", () => {
         this.state.theme = this.state.theme === "dark" ? "light" : "dark";
         this.root.dataset.chartTheme = this.state.theme;
-        e.currentTarget.textContent = this.state.theme === "dark" ? "☾" : "☀";
       });
 
       on("[data-kt-toggle='draw']", "click", (e) => {
@@ -285,17 +400,26 @@
         this.state.drawDraft = null;
       });
 
+      const setPlayIcon = (playing) => {
+        if (!this.replayPlayBtn) return;
+        this.replayPlayBtn.innerHTML = playing
+          ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>'
+          : '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
+      };
+      this._setPlayIcon = setPlayIcon;
+
       on("[data-kt-toggle='replay']", "click", (e) => {
         this.state.replayActive = !this.state.replayActive;
         this.state.replayPlaying = false;
         this.state.replayCut = 175;
+        setPlayIcon(false);
         e.currentTarget.classList.toggle("is-on", this.state.replayActive);
         if (this.replayBar) this.replayBar.hidden = !this.state.replayActive;
       });
 
       on("[data-kt-replay-play]", "click", () => {
         this.state.replayPlaying = !this.state.replayPlaying;
-        if (this.replayPlayBtn) this.replayPlayBtn.textContent = this.state.replayPlaying ? "❚❚" : "▶";
+        setPlayIcon(this.state.replayPlaying);
       });
       on("[data-kt-replay-step]", "click", () => {
         const maxN = this.datasets[this.state.symbol].length;
@@ -396,7 +520,7 @@
             this.state.replayCut += 1;
           } else {
             this.state.replayPlaying = false;
-            if (this.replayPlayBtn) this.replayPlayBtn.textContent = "▶";
+            if (this._setPlayIcon) this._setPlayIcon(false);
           }
         }
       }
@@ -471,6 +595,7 @@
         this._lastGeom = { idxToX, xToIdx, priceToY, yToPrice };
       }
 
+      const bg = dark ? "#151619" : "#ffffff";
       const gridCol = dark ? "rgba(255,255,255,0.045)" : "rgba(0,0,0,0.055)";
       const borderCol = dark ? "#252932" : "#e4e7ee";
       const fg = dark ? "#d1d4dc" : "#1e222d";

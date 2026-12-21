@@ -45,10 +45,34 @@
   }
 
   function syncAccentUI() {
-    const cur = root.dataset.accent || "neutral";
+    const cur = (root.dataset.accent || "neutral").toLowerCase();
     document.querySelectorAll("[data-accent-opt]").forEach((btn) => {
       btn.setAttribute("aria-checked", btn.dataset.accentOpt === cur ? "true" : "false");
     });
+    document.querySelectorAll("[data-custom-preset]").forEach((btn) => {
+      btn.classList.toggle("is-active", btn.dataset.customPreset.toLowerCase() === cur);
+    });
+    if (/^#[0-9a-f]{6}$/i.test(cur)) {
+      const hexIn = document.querySelector("[data-custom-hex]");
+      const prev = document.querySelector("[data-hex-preview]");
+      if (hexIn && document.activeElement !== hexIn) hexIn.value = cur.toUpperCase();
+      if (prev) prev.style.background = cur;
+    }
+  }
+
+  function hslToHex(h, s, l) {
+    const c = (1 - Math.abs(2 * l - 1)) * s;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = l - c / 2;
+    let r = 0, g = 0, b = 0;
+    if (h < 60) { r = c; g = x; }
+    else if (h < 120) { r = x; g = c; }
+    else if (h < 180) { g = c; b = x; }
+    else if (h < 240) { g = x; b = c; }
+    else if (h < 300) { r = x; b = c; }
+    else { r = c; b = x; }
+    const to2 = (v) => Math.round((v + m) * 255).toString(16).padStart(2, "0");
+    return `#${to2(r)}${to2(g)}${to2(b)}`.toUpperCase();
   }
 
   // ── 2. BILINGUAL SITE I18N (zh / en) ──
@@ -253,6 +277,8 @@
         if (q && !it.name.toLowerCase().includes(q) && !it.id.toLowerCase().includes(q) && !it.short.toLowerCase().includes(q)) return false;
         return true;
       });
+      const countEl = document.querySelector("[data-cat-count]");
+      if (countEl) countEl.textContent = String(items.length);
       gridEl.innerHTML = items.map((it) => {
         const badge = it.overlay
           ? (currentLang === "zh" ? "主图叠加" : "Overlay")
@@ -270,6 +296,8 @@
         if (q && !it.name.toLowerCase().includes(q) && !it.id.toLowerCase().includes(q) && !it.sub.toLowerCase().includes(q)) return false;
         return true;
       });
+      const countEl = document.querySelector("[data-cat-count]");
+      if (countEl) countEl.textContent = String(items.length);
       gridEl.innerHTML = items.map((it) => {
         const sc = it.sc ? `<span class="cat-badge">${it.sc}</span>` : `<span class="cat-badge">${it.sub}</span>`;
         return `<div class="cat-item">
@@ -424,11 +452,15 @@
       if (accentTrigger) accentTrigger.setAttribute("aria-expanded", "false");
       if (langTrigger) langTrigger.setAttribute("aria-expanded", "false");
     };
+    document.addEventListener("kt:close-popovers", (e) => {
+      if (!e.detail || (e.detail.except !== accentMenu && e.detail.except !== langMenu)) closeAllPop();
+    });
 
     if (accentTrigger && accentMenu) {
       accentTrigger.addEventListener("click", (e) => {
         e.stopPropagation();
         const open = accentMenu.hidden;
+        document.dispatchEvent(new CustomEvent("kt:close-popovers", { detail: { except: accentMenu } }));
         closeAllPop();
         accentMenu.hidden = !open;
         accentTrigger.setAttribute("aria-expanded", String(open));
@@ -437,13 +469,52 @@
       document.querySelectorAll("[data-accent-opt]").forEach((btn) => {
         btn.addEventListener("click", () => { setAccent(btn.dataset.accentOpt); closeAllPop(); });
       });
-      const colorIn = document.querySelector("[data-custom-color]");
       const hexIn = document.querySelector("[data-custom-hex]");
-      if (colorIn && hexIn) {
-        colorIn.addEventListener("input", () => { hexIn.value = colorIn.value; applyCustomHex(colorIn.value); });
+      const preview = document.querySelector("[data-hex-preview]");
+      const hueBar = document.querySelector("[data-hue-slider]");
+      const hueThumb = document.querySelector("[data-hue-thumb]");
+      const setCustomColor = (hex) => {
+        if (!/^#[0-9a-f]{6}$/i.test(hex)) return;
+        if (hexIn) hexIn.value = hex.toUpperCase();
+        if (preview) preview.style.background = hex;
+        applyCustomHex(hex);
+      };
+      document.querySelectorAll("[data-custom-preset]").forEach((btn) => {
+        btn.addEventListener("click", () => setCustomColor(btn.dataset.customPreset));
+      });
+      if (hueBar && hueThumb) {
+        const updateHue = (clientX) => {
+          const r = hueBar.getBoundingClientRect();
+          const frac = Math.min(1, Math.max(0, (clientX - r.left) / Math.max(1, r.width)));
+          const deg = Math.round(frac * 360);
+          hueThumb.style.left = `${(frac * 100).toFixed(1)}%`;
+          hueBar.setAttribute("aria-valuenow", String(deg));
+          setCustomColor(hslToHex(deg % 360, 0.84, 0.56));
+        };
+        let draggingHue = false;
+        hueBar.addEventListener("pointerdown", (e) => {
+          draggingHue = true;
+          hueBar.setPointerCapture(e.pointerId);
+          updateHue(e.clientX);
+        });
+        hueBar.addEventListener("pointermove", (e) => { if (draggingHue) updateHue(e.clientX); });
+        hueBar.addEventListener("pointerup", () => { draggingHue = false; });
+        hueBar.addEventListener("keydown", (e) => {
+          const curDeg = Number(hueBar.getAttribute("aria-valuenow") || 234);
+          let next = curDeg;
+          if (e.key === "ArrowRight") next = (curDeg + 10) % 360;
+          else if (e.key === "ArrowLeft") next = (curDeg - 10 + 360) % 360;
+          else return;
+          e.preventDefault();
+          hueThumb.style.left = `${((next / 360) * 100).toFixed(1)}%`;
+          hueBar.setAttribute("aria-valuenow", String(next));
+          setCustomColor(hslToHex(next, 0.84, 0.56));
+        });
+      }
+      if (hexIn) {
         hexIn.addEventListener("input", () => {
           const v = hexIn.value.trim();
-          if (/^#[0-9a-f]{6}$/i.test(v)) { colorIn.value = v; applyCustomHex(v); }
+          if (/^#[0-9a-f]{6}$/i.test(v)) setCustomColor(v);
         });
       }
     }
@@ -452,10 +523,12 @@
       langTrigger.addEventListener("click", (e) => {
         e.stopPropagation();
         const open = langMenu.hidden;
+        document.dispatchEvent(new CustomEvent("kt:close-popovers", { detail: { except: langMenu } }));
         closeAllPop();
         langMenu.hidden = !open;
         langTrigger.setAttribute("aria-expanded", String(open));
       });
+      langMenu.addEventListener("click", (e) => e.stopPropagation());
       document.querySelectorAll("[data-site-lang]").forEach((b) => {
         b.addEventListener("click", () => { setSiteLang(b.dataset.siteLang); closeAllPop(); });
       });
@@ -480,8 +553,21 @@
       });
     });
     const searchIn = document.querySelector("[data-cat-search]");
+    const searchClear = document.querySelector("[data-cat-search-clear]");
     if (searchIn) {
-      searchIn.addEventListener("input", () => { catalogQuery = searchIn.value; renderCatalog(); });
+      const syncSearch = () => {
+        catalogQuery = searchIn.value;
+        if (searchClear) searchClear.hidden = catalogQuery.length === 0;
+        renderCatalog();
+      };
+      searchIn.addEventListener("input", syncSearch);
+      if (searchClear) {
+        searchClear.addEventListener("click", () => {
+          searchIn.value = "";
+          syncSearch();
+          searchIn.focus();
+        });
+      }
     }
 
     // Pine Script tabs

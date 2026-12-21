@@ -74,29 +74,68 @@
           <button type="button" class="icon-chip" data-accent-trigger aria-label="Accent color" aria-expanded="false" aria-controls="accent-menu">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18h.9a2.2 2.2 0 0 0 1.6-3.7 1.55 1.55 0 0 1 1.1-2.65h1.5A4 4 0 0 0 21 10.55C20.65 6.25 16.65 3 12 3Z"/><g fill="currentColor" stroke="none"><circle cx="7.6" cy="11" r="1.2"/><circle cx="10.7" cy="7.8" r="1.2"/><circle cx="15.1" cy="8.2" r="1.2"/></g></svg>
           </button>
-          <div class="popover" id="accent-menu" data-accent-menu role="menu" hidden>
-            <div class="popover-title">Accent · 主题色</div>
-            <button type="button" class="pop-item" data-accent-opt="neutral" role="menuitemradio" aria-checked="true"><span class="pop-item-left"><span class="swatch-dot" style="background:var(--swatch-neutral)"></span>Neutral</span><span>✓</span></button>
-            <button type="button" class="pop-item" data-accent-opt="blue" role="menuitemradio" aria-checked="false"><span class="pop-item-left"><span class="swatch-dot" style="background:var(--swatch-blue)"></span>Blue</span><span></span></button>
-            <button type="button" class="pop-item" data-accent-opt="violet" role="menuitemradio" aria-checked="false"><span class="pop-item-left"><span class="swatch-dot" style="background:var(--swatch-violet)"></span>Violet</span><span></span></button>
-            <button type="button" class="pop-item" data-accent-opt="teal" role="menuitemradio" aria-checked="false"><span class="pop-item-left"><span class="swatch-dot" style="background:var(--swatch-teal)"></span>Teal</span><span></span></button>
-            <button type="button" class="pop-item" data-accent-opt="rose" role="menuitemradio" aria-checked="false"><span class="pop-item-left"><span class="swatch-dot" style="background:var(--swatch-rose)"></span>Rose</span><span></span></button>
-            <button type="button" class="pop-item" data-accent-opt="amber" role="menuitemradio" aria-checked="false"><span class="pop-item-left"><span class="swatch-dot" style="background:var(--swatch-amber)"></span>Amber</span><span></span></button>
+          <div class="popover popover--accent" id="accent-menu" data-accent-menu role="menu" hidden>
+            <div class="popover-title">ACCENT · 主题色</div>
+            <button type="button" class="pop-item" data-accent-opt="neutral" role="menuitemradio" aria-checked="true">
+              <span class="pop-item-left"><span class="pop-badge"><span class="swatch-dot" style="background:var(--swatch-neutral)"></span></span><span>Neutral</span></span>
+              <span class="pop-check" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+            </button>
+            <button type="button" class="pop-item" data-accent-opt="blue" role="menuitemradio" aria-checked="false">
+              <span class="pop-item-left"><span class="pop-badge"><span class="swatch-dot" style="background:var(--swatch-blue)"></span></span><span>Blue</span></span>
+              <span class="pop-check" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+            </button>
+            <button type="button" class="pop-item" data-accent-opt="violet" role="menuitemradio" aria-checked="false">
+              <span class="pop-item-left"><span class="pop-badge"><span class="swatch-dot" style="background:var(--swatch-violet)"></span></span><span>Violet</span></span>
+              <span class="pop-check" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+            </button>
+            <button type="button" class="pop-item" data-accent-opt="teal" role="menuitemradio" aria-checked="false">
+              <span class="pop-item-left"><span class="pop-badge"><span class="swatch-dot" style="background:var(--swatch-teal)"></span></span><span>Teal</span></span>
+              <span class="pop-check" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+            </button>
+            <button type="button" class="pop-item" data-accent-opt="rose" role="menuitemradio" aria-checked="false">
+              <span class="pop-item-left"><span class="pop-badge"><span class="swatch-dot" style="background:var(--swatch-rose)"></span></span><span>Rose</span></span>
+              <span class="pop-check" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+            </button>
+            <button type="button" class="pop-item" data-accent-opt="amber" role="menuitemradio" aria-checked="false">
+              <span class="pop-item-left"><span class="pop-badge"><span class="swatch-dot" style="background:var(--swatch-amber)"></span></span><span>Amber</span></span>
+              <span class="pop-check" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+            </button>
             <div class="pop-divider"></div>
+            <div class="popover-title">CUSTOM HEX</div>
+            <div class="custom-swatches" role="group" aria-label="Custom color presets">
+              <button type="button" class="custom-sw" data-custom-preset="#4D60FD" style="--sw:#4D60FD" title="#4D60FD" aria-label="Indigo #4D60FD"></button>
+              <button type="button" class="custom-sw" data-custom-preset="#10B981" style="--sw:#10B981" title="#10B981" aria-label="Emerald #10B981"></button>
+              <button type="button" class="custom-sw" data-custom-preset="#06B6D4" style="--sw:#06B6D4" title="#06B6D4" aria-label="Cyan #06B6D4"></button>
+              <button type="button" class="custom-sw" data-custom-preset="#3B82F6" style="--sw:#3B82F6" title="#3B82F6" aria-label="Sky #3B82F6"></button>
+              <button type="button" class="custom-sw" data-custom-preset="#8B5CF6" style="--sw:#8B5CF6" title="#8B5CF6" aria-label="Purple #8B5CF6"></button>
+              <button type="button" class="custom-sw" data-custom-preset="#EC4899" style="--sw:#EC4899" title="#EC4899" aria-label="Pink #EC4899"></button>
+              <button type="button" class="custom-sw" data-custom-preset="#F43F5E" style="--sw:#F43F5E" title="#F43F5E" aria-label="Coral #F43F5E"></button>
+              <button type="button" class="custom-sw" data-custom-preset="#F59E0B" style="--sw:#F59E0B" title="#F59E0B" aria-label="Amber #F59E0B"></button>
+            </div>
+            <div class="hue-slider" data-hue-slider role="slider" tabindex="0" aria-label="Custom accent hue" aria-valuemin="0" aria-valuemax="360" aria-valuenow="234">
+              <div class="hue-thumb" data-hue-thumb></div>
+            </div>
             <div class="custom-hex-row">
-              <input type="color" value="#4D60FD" data-custom-color aria-label="Custom color">
-              <input type="text" value="#4D60FD" data-custom-hex aria-label="HEX color" placeholder="#4D60FD">
+              <span class="hex-preview" data-hex-preview style="background:#4D60FD" aria-hidden="true"></span>
+              <input type="text" value="#4D60FD" data-custom-hex aria-label="HEX color" placeholder="#4D60FD" maxlength="7" autocomplete="off" spellcheck="false">
             </div>
           </div>
 
           <!-- Bilingual Site Switcher -->
           <button type="button" class="icon-chip" data-lang-trigger aria-label="Language" aria-expanded="false" aria-controls="lang-menu">
             <span data-lang-label>中文</span>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+            <svg class="chip-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
           </button>
-          <div class="popover" id="lang-menu" data-lang-menu role="menu" hidden style="min-width:136px">
-            <button type="button" class="pop-item" data-site-lang="zh" role="menuitemradio" aria-checked="true"><span>简体中文</span><span>zh</span></button>
-            <button type="button" class="pop-item" data-site-lang="en" role="menuitemradio" aria-checked="false"><span>English</span><span>en</span></button>
+          <div class="popover" id="lang-menu" data-lang-menu role="menu" hidden style="min-width:176px">
+            <div class="popover-title">LANGUAGE</div>
+            <button type="button" class="pop-item" data-site-lang="zh" role="menuitemradio" aria-checked="true">
+              <span class="pop-item-left"><span class="pop-badge pop-badge--cjk">简</span><span>简体中文</span></span>
+              <span class="pop-right"><span class="pop-code">zh</span><span class="pop-check" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></span>
+            </button>
+            <button type="button" class="pop-item" data-site-lang="en" role="menuitemradio" aria-checked="false">
+              <span class="pop-item-left"><span class="pop-badge">EN</span><span>English</span></span>
+              <span class="pop-right"><span class="pop-code">en</span><span class="pop-check" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></span>
+            </button>
           </div>
         </div>
 
@@ -179,57 +218,166 @@
               <div class="kt-term" data-kt-terminal data-chart-theme="dark">
                 <div class="kt-term-bar">
                   <div class="kt-term-group">
-                    <select class="kt-tselect" data-kt-symbol aria-label="Symbol">
-                      <option value="BTCUSDT">BTCUSDT · BINANCE</option>
-                      <option value="ETHUSDT">ETHUSDT · BINANCE</option>
-                      <option value="SOLUSDT">SOLUSDT · BINANCE</option>
-                      <option value="BNBUSDT">BNBUSDT · BINANCE</option>
-                      <option value="HYPEUSDT.P">HYPEUSDT.P · PERP</option>
-                      <option value="NVDA">NVDA · NASDAQ</option>
-                    </select>
-                    <select class="kt-tselect" data-kt-style aria-label="Price style">
-                      <option value="candles">K线图</option>
-                      <option value="hollow">空心K线</option>
-                      <option value="ha">平均K线</option>
-                      <option value="area">面积图</option>
-                      <option value="baseline">基准线</option>
-                      <option value="line">折线图</option>
-                    </select>
+                    <!-- Custom Symbol Picker Popover (Zero Native <select>) -->
+                    <div class="kt-dd" data-kt-dd="symbol">
+                      <button type="button" class="kt-dd-trigger" data-kt-dd-trigger aria-haspopup="listbox" aria-expanded="false" aria-label="Symbol">
+                        <span class="kt-sym-av" data-kt-sym-av style="background:#F7931A">B</span>
+                        <span class="kt-dd-val" data-kt-dd-val>BTCUSDT</span>
+                        <span class="kt-dd-meta" data-kt-sym-ex>BINANCE</span>
+                        <svg class="kt-dd-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+                      </button>
+                      <div class="kt-dd-menu kt-dd-menu--sym" data-kt-dd-menu role="listbox" aria-label="Symbol" hidden>
+                        <div class="kt-dd-hdr">CRYPTO · SPOT &amp; PERP</div>
+                        <button type="button" class="kt-dd-item" role="option" data-kt-opt="BTCUSDT" data-ex="BINANCE" data-av="B" data-col="#F7931A" aria-selected="true">
+                          <span class="kt-dd-left"><span class="kt-sym-av kt-sym-av--lg" style="background:#F7931A">B</span><span class="kt-dd-stack"><strong>BTCUSDT</strong><small>Bitcoin / Tether</small></span></span>
+                          <span class="kt-dd-right"><span class="kt-dd-pill">BINANCE</span><span class="kt-dd-chk"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></span>
+                        </button>
+                        <button type="button" class="kt-dd-item" role="option" data-kt-opt="ETHUSDT" data-ex="BINANCE" data-av="E" data-col="#627EEA" aria-selected="false">
+                          <span class="kt-dd-left"><span class="kt-sym-av kt-sym-av--lg" style="background:#627EEA">E</span><span class="kt-dd-stack"><strong>ETHUSDT</strong><small>Ethereum / Tether</small></span></span>
+                          <span class="kt-dd-right"><span class="kt-dd-pill">BINANCE</span><span class="kt-dd-chk"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></span>
+                        </button>
+                        <button type="button" class="kt-dd-item" role="option" data-kt-opt="SOLUSDT" data-ex="BINANCE" data-av="S" data-col="#9945FF" aria-selected="false">
+                          <span class="kt-dd-left"><span class="kt-sym-av kt-sym-av--lg" style="background:#9945FF">S</span><span class="kt-dd-stack"><strong>SOLUSDT</strong><small>Solana / Tether</small></span></span>
+                          <span class="kt-dd-right"><span class="kt-dd-pill">BINANCE</span><span class="kt-dd-chk"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></span>
+                        </button>
+                        <button type="button" class="kt-dd-item" role="option" data-kt-opt="BNBUSDT" data-ex="BINANCE" data-av="B" data-col="#F3BA2F" aria-selected="false">
+                          <span class="kt-dd-left"><span class="kt-sym-av kt-sym-av--lg" style="background:#F3BA2F;color:#111">B</span><span class="kt-dd-stack"><strong>BNBUSDT</strong><small>BNB / Tether</small></span></span>
+                          <span class="kt-dd-right"><span class="kt-dd-pill">BINANCE</span><span class="kt-dd-chk"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></span>
+                        </button>
+                        <button type="button" class="kt-dd-item" role="option" data-kt-opt="HYPEUSDT.P" data-ex="PERP" data-av="H" data-col="#06B6D4" aria-selected="false">
+                          <span class="kt-dd-left"><span class="kt-sym-av kt-sym-av--lg" style="background:#06B6D4">H</span><span class="kt-dd-stack"><strong>HYPEUSDT.P</strong><small>Hyperliquid Perpetual</small></span></span>
+                          <span class="kt-dd-right"><span class="kt-dd-pill">PERP</span><span class="kt-dd-chk"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></span>
+                        </button>
+                        <div class="kt-dd-div"></div>
+                        <div class="kt-dd-hdr">EQUITIES · NASDAQ</div>
+                        <button type="button" class="kt-dd-item" role="option" data-kt-opt="NVDA" data-ex="NASDAQ" data-av="N" data-col="#76B900" aria-selected="false">
+                          <span class="kt-dd-left"><span class="kt-sym-av kt-sym-av--lg" style="background:#76B900">N</span><span class="kt-dd-stack"><strong>NVDA</strong><small>NVIDIA Corporation</small></span></span>
+                          <span class="kt-dd-right"><span class="kt-dd-pill">NASDAQ</span><span class="kt-dd-chk"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <!-- Custom Price Style Popover (Desktop-Parity Framed SVG Icon Badges) -->
+                    <div class="kt-dd" data-kt-dd="style">
+                      <button type="button" class="kt-dd-trigger" data-kt-dd-trigger aria-haspopup="listbox" aria-expanded="false" aria-label="Price style">
+                        <span class="kt-dd-icon" data-kt-style-icon><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M7 4v3m0 10v3M17 3v4m0 9v5"/><rect x="4.5" y="7" width="5" height="10" rx="1" fill="currentColor"/><rect x="14.5" y="7" width="5" height="9" rx="1" fill="currentColor"/></svg></span>
+                        <span class="kt-dd-val" data-kt-dd-val>K线图</span>
+                        <svg class="kt-dd-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+                      </button>
+                      <div class="kt-dd-menu kt-dd-menu--style" data-kt-dd-menu role="listbox" aria-label="Price style" hidden>
+                        <div class="kt-dd-hdr">CHART STYLE</div>
+                        <button type="button" class="kt-dd-item" role="option" data-kt-opt="candles" aria-selected="true">
+                          <span class="kt-dd-left"><span class="kt-dd-badge"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M7 4v3m0 10v3M17 3v4m0 9v5"/><rect x="4.5" y="7" width="5" height="10" rx="1" fill="currentColor"/><rect x="14.5" y="7" width="5" height="9" rx="1" fill="currentColor"/></svg></span><span class="kt-dd-lbl">K线图</span></span>
+                          <span class="kt-dd-chk"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+                        </button>
+                        <button type="button" class="kt-dd-item" role="option" data-kt-opt="hollow" aria-selected="false">
+                          <span class="kt-dd-left"><span class="kt-dd-badge"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M7 4v3m0 10v3M17 3v4m0 9v5"/><rect x="4.5" y="7" width="5" height="10" rx="1"/><rect x="14.5" y="7" width="5" height="9" rx="1"/></svg></span><span class="kt-dd-lbl">空心K线</span></span>
+                          <span class="kt-dd-chk"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+                        </button>
+                        <button type="button" class="kt-dd-item" role="option" data-kt-opt="ha" aria-selected="false">
+                          <span class="kt-dd-left"><span class="kt-dd-badge"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M5 13v7M12 8v10M19 4v10"/><rect x="3.2" y="13" width="3.6" height="5" rx="0.8" fill="currentColor"/><rect x="10.2" y="9" width="3.6" height="6" rx="0.8" fill="currentColor"/><rect x="17.2" y="5" width="3.6" height="6" rx="0.8" fill="currentColor"/></svg></span><span class="kt-dd-lbl">平均K线</span></span>
+                          <span class="kt-dd-chk"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+                        </button>
+                        <button type="button" class="kt-dd-item" role="option" data-kt-opt="area" aria-selected="false">
+                          <span class="kt-dd-left"><span class="kt-dd-badge"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-6 4 3 9-8v13H3z" fill="currentColor" fill-opacity="0.22" stroke="none"/><path d="M3 17l5-6 4 3 9-8"/></svg></span><span class="kt-dd-lbl">面积图</span></span>
+                          <span class="kt-dd-chk"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+                        </button>
+                        <button type="button" class="kt-dd-item" role="option" data-kt-opt="baseline" aria-selected="false">
+                          <span class="kt-dd-left"><span class="kt-dd-badge"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h18" stroke-dasharray="2.5 2.5" opacity="0.5"/><path d="M3 12l5-6 5 6 4 6 4-6"/></svg></span><span class="kt-dd-lbl">基准线</span></span>
+                          <span class="kt-dd-chk"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+                        </button>
+                        <button type="button" class="kt-dd-item" role="option" data-kt-opt="line" aria-selected="false">
+                          <span class="kt-dd-left"><span class="kt-dd-badge"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16l5-6 4 3 9-8"/></svg></span><span class="kt-dd-lbl">折线图</span></span>
+                          <span class="kt-dd-chk"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+                        </button>
+                      </div>
+                    </div>
+
                     <span class="kt-term-sep"></span>
                     <button type="button" class="kt-tbtn is-on" data-kt-toggle="bb">BB</button>
                     <button type="button" class="kt-tbtn" data-kt-toggle="ema">EMA 9/21</button>
                     <button type="button" class="kt-tbtn" data-kt-toggle="vpvr"><span data-kt-lbl="vpvr">成交量分布</span></button>
                     <button type="button" class="kt-tbtn" data-kt-toggle="heatmap"><span data-kt-lbl="heatmap">热力图</span></button>
                     <span class="kt-term-sep"></span>
-                    <button type="button" class="kt-tbtn" data-kt-toggle="draw"><span data-kt-lbl="draw">趋势线</span></button>
-                    <button type="button" class="kt-tbtn" data-kt-action="clear"><span data-kt-lbl="clear">清除</span></button>
+                    <button type="button" class="kt-tbtn" data-kt-toggle="draw">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M5 19 19 5"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/></svg>
+                      <span data-kt-lbl="draw">趋势线</span>
+                    </button>
+                    <button type="button" class="kt-tbtn" data-kt-action="clear">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18m-2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/></svg>
+                      <span data-kt-lbl="clear">清除</span>
+                    </button>
                   </div>
                   <div class="kt-term-group">
-                    <button type="button" class="kt-tbtn" data-kt-toggle="replay"><span data-kt-lbl="replay">回放</span></button>
-                    <button type="button" class="kt-tbtn" data-kt-toggle="layout">1×1</button>
-                    <select class="kt-tselect" data-kt-locale aria-label="Chart language">
-                      <option value="zh-Hans">简体中文</option>
-                      <option value="en">English</option>
-                      <option value="zh-Hant">繁體中文</option>
-                      <option value="ja">日本語</option>
-                      <option value="ko">한국어</option>
-                      <option value="es">Español</option>
-                      <option value="fr">Français</option>
-                      <option value="de">Deutsch</option>
-                    </select>
-                    <button type="button" class="kt-tbtn" data-kt-toggle="theme" aria-label="Chart theme">☾</button>
+                    <button type="button" class="kt-tbtn" data-kt-toggle="replay">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 19 2 12 11 5 11 19"/><polygon points="22 19 13 12 22 5 22 19"/></svg>
+                      <span data-kt-lbl="replay">回放</span>
+                    </button>
+                    <button type="button" class="kt-tbtn" data-kt-toggle="layout">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+                      <span data-kt-layout-lbl>1×1</span>
+                    </button>
+
+                    <!-- Custom Chart Language Popover (Desktop-Parity Monogram Badges) -->
+                    <div class="kt-dd kt-dd--right" data-kt-dd="locale">
+                      <button type="button" class="kt-dd-trigger" data-kt-dd-trigger aria-haspopup="listbox" aria-expanded="false" aria-label="Chart language">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18"/></svg>
+                        <span class="kt-dd-val" data-kt-dd-val>简体中文</span>
+                        <svg class="kt-dd-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+                      </button>
+                      <div class="kt-dd-menu kt-dd-menu--loc" data-kt-dd-menu role="listbox" aria-label="Chart language" hidden>
+                        <div class="kt-dd-hdr">LANGUAGE · 8 LOCALES</div>
+                        <button type="button" class="kt-dd-item" role="option" data-kt-opt="zh-Hans" aria-selected="true">
+                          <span class="kt-dd-left"><span class="kt-dd-badge kt-dd-badge--cjk">简</span><span class="kt-dd-lbl">简体中文</span></span>
+                          <span class="kt-dd-right"><span class="kt-dd-code">zh</span><span class="kt-dd-chk"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></span>
+                        </button>
+                        <button type="button" class="kt-dd-item" role="option" data-kt-opt="en" aria-selected="false">
+                          <span class="kt-dd-left"><span class="kt-dd-badge">EN</span><span class="kt-dd-lbl">English</span></span>
+                          <span class="kt-dd-right"><span class="kt-dd-code">en</span><span class="kt-dd-chk"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></span>
+                        </button>
+                        <button type="button" class="kt-dd-item" role="option" data-kt-opt="zh-Hant" aria-selected="false">
+                          <span class="kt-dd-left"><span class="kt-dd-badge kt-dd-badge--cjk">繁</span><span class="kt-dd-lbl">繁體中文</span></span>
+                          <span class="kt-dd-right"><span class="kt-dd-code">zh-TW</span><span class="kt-dd-chk"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></span>
+                        </button>
+                        <button type="button" class="kt-dd-item" role="option" data-kt-opt="ja" aria-selected="false">
+                          <span class="kt-dd-left"><span class="kt-dd-badge kt-dd-badge--cjk">日</span><span class="kt-dd-lbl">日本語</span></span>
+                          <span class="kt-dd-right"><span class="kt-dd-code">ja</span><span class="kt-dd-chk"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></span>
+                        </button>
+                        <button type="button" class="kt-dd-item" role="option" data-kt-opt="ko" aria-selected="false">
+                          <span class="kt-dd-left"><span class="kt-dd-badge kt-dd-badge--cjk">한</span><span class="kt-dd-lbl">한국어</span></span>
+                          <span class="kt-dd-right"><span class="kt-dd-code">ko</span><span class="kt-dd-chk"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></span>
+                        </button>
+                        <button type="button" class="kt-dd-item" role="option" data-kt-opt="es" aria-selected="false">
+                          <span class="kt-dd-left"><span class="kt-dd-badge">ES</span><span class="kt-dd-lbl">Español</span></span>
+                          <span class="kt-dd-right"><span class="kt-dd-code">es</span><span class="kt-dd-chk"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></span>
+                        </button>
+                        <button type="button" class="kt-dd-item" role="option" data-kt-opt="fr" aria-selected="false">
+                          <span class="kt-dd-left"><span class="kt-dd-badge">FR</span><span class="kt-dd-lbl">Français</span></span>
+                          <span class="kt-dd-right"><span class="kt-dd-code">fr</span><span class="kt-dd-chk"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></span>
+                        </button>
+                        <button type="button" class="kt-dd-item" role="option" data-kt-opt="de" aria-selected="false">
+                          <span class="kt-dd-left"><span class="kt-dd-badge">DE</span><span class="kt-dd-lbl">Deutsch</span></span>
+                          <span class="kt-dd-right"><span class="kt-dd-code">de</span><span class="kt-dd-chk"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <button type="button" class="kt-tbtn kt-tbtn--icon" data-kt-toggle="theme" aria-label="Chart theme" title="Toggle chart theme">
+                      <span class="kt-th-moon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg></span>
+                      <span class="kt-th-sun"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg></span>
+                    </button>
                   </div>
                 </div>
 
                 <div class="kt-canvas-box">
                   <canvas data-kt-canvas></canvas>
                   <div class="kt-replay-pill" data-kt-replay-bar hidden>
-                    <strong style="color:#4D60FD;font-family:var(--mono);font-size:11px">REPLAY</strong>
-                    <button type="button" class="kt-tbtn" data-kt-replay-back>◀</button>
-                    <button type="button" class="kt-tbtn is-on" data-kt-replay-play>▶</button>
-                    <button type="button" class="kt-tbtn" data-kt-replay-step>▶|</button>
+                    <strong style="color:#4D60FD;font-family:var(--mono);font-size:11px;letter-spacing:0.04em">REPLAY</strong>
+                    <button type="button" class="kt-tbtn kt-tbtn--icon" data-kt-replay-back aria-label="Step back"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="5" width="3" height="14" rx="1"/><polygon points="20 5 9 12 20 19 20 5"/></svg></button>
+                    <button type="button" class="kt-tbtn kt-tbtn--icon is-on" data-kt-replay-play aria-label="Play or pause"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg></button>
+                    <button type="button" class="kt-tbtn kt-tbtn--icon" data-kt-replay-step aria-label="Step forward"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="4 5 15 12 4 19 4 5"/><rect x="17" y="5" width="3" height="14" rx="1"/></svg></button>
                     <span class="tabular" data-kt-replay-progress style="font-family:var(--mono);font-size:11px">175 / 260</span>
-                    <button type="button" class="kt-tbtn" data-kt-replay-exit>✕</button>
+                    <button type="button" class="kt-tbtn kt-tbtn--icon" data-kt-replay-exit aria-label="Exit replay"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
                   </div>
                 </div>
 
@@ -442,7 +590,12 @@
               <button type="button" class="cat-pill is-active" data-cat-mode="indicators" data-i18n="cat.tab.ind">78 项技术指标</button>
               <button type="button" class="cat-pill" data-cat-mode="drawings" data-i18n="cat.tab.draw">79 种绘图工具</button>
             </div>
-            <input type="search" class="explorer-search" data-cat-search data-i18n-ph="cat.search" placeholder="搜索指标或绘图工具（如 EMA, RSI, Fib, Order Block...）" aria-label="Search catalog">
+            <div class="search-field">
+              <svg class="search-field-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input type="text" class="explorer-search" data-cat-search data-i18n-ph="cat.search" placeholder="搜索指标或绘图工具（如 EMA, RSI, Fib, Order Block...）" aria-label="Search catalog" autocomplete="off" spellcheck="false">
+              <span class="search-count tabular" data-cat-count>78</span>
+              <button type="button" class="search-clear" data-cat-search-clear aria-label="Clear search" hidden><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+            </div>
           </div>
           <div class="explorer-bar" style="padding:10px 18px;background:var(--surface)">
             <div class="cat-pills" data-cat-pills></div>
