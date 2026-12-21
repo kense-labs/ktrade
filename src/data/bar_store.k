@@ -147,6 +147,35 @@ fn bar_store_upsert(s: BarStore&, bar: kt_model::OHLCV) -> bool {
     true
 }
 
+// Prepend strictly older historical bars (for left-edge infinite scrollback).
+// Enforces strict ascending timestamp order, deduplicates, and returns number of bars prepended.
+fn bar_store_prepend(s: BarStore&, older: const kt_model::OHLCV[:]) -> i64 {
+    if older.len == 0 { return 0; }
+    var tmp = BarStore { .. };
+    bar_store_set(tmp, older);
+    if tmp.bars.len == 0 { return 0; }
+    if s.bars.len == 0 {
+        for b in tmp.bars { s.bars.push(b); }
+        s.interval_ms = compute_interval_ms(s.bars);
+        s.revision += 1;
+        return s.bars.len;
+    }
+    let first_t = s.bars[0].time;
+    var keep: i64 = 0;
+    while keep < tmp.bars.len && tmp.bars[keep].time < first_t {
+        keep += 1;
+    }
+    if keep == 0 { return 0; }
+    var merged: kt_model::OHLCV[>..] = [];
+    for i in 0..keep { merged.push(tmp.bars[i]); }
+    for i in 0..s.bars.len { merged.push(s.bars[i]); }
+    s.bars.clear();
+    for b in merged { s.bars.push(b); }
+    s.interval_ms = compute_interval_ms(s.bars);
+    s.revision += 1;
+    keep
+}
+
 // Aggregate bars into larger epoch-aligned buckets (e.g., 1m -> 5m / 1h)
 fn aggregate_bars(src: const kt_model::OHLCV[:], bucket_ms: i64, dst: kt_model::OHLCV[>..]&) {
     dst.clear();

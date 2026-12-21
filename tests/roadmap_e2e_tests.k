@@ -1,0 +1,244 @@
+// KTrade E2E Suite — Phases 1..4 (Atomic Persistence, WS/Scrollback, Indicator/Drawing Editors, Pine Strategy Backtest)
+
+import ktrade from "..";
+import std;
+import os;
+import math;
+import net.ws;
+
+fn test_atomic_persistence_roundtrip() {
+    var app = kt_ui::WorkspaceApp { .. };
+    var arena = kt_model::IndicatorArena { .. };
+    var drawings = kt_draw::DrawingStore { .. };
+    kt_ui::ws_init(app, arena, false);
+
+    // Mutate theme, locale, layout, symbol, style, favorites, alerts & drawings
+    app.theme_mode = kt_theme::ThemeMode.Light;
+    app.tokens = kt_theme::tokens_for_mode(kt_theme::ThemeMode.Light);
+    app.locale = kt_i18n::Locale.Ja;
+    kt_ui::ws_set_layout(app, arena, 2, 2, 1440.0, 900.0);
+    kt_ui::ws_load_cell_data(app, arena, 0, "ETHUSDT", "4h", 260);
+    app.cells[0].price_style = kt_model::PriceStyle.HollowCandles;
+    app.cells[0].show_vpvr = true;
+    app.fav_drawings[5] = true;
+    app.fav_drawings[67] = true;
+    let alerts_before = app.alerts.len;
+    kt_ui::ws_add_quick_alert(app);
+    assert(app.alerts.len == alerts_before + 1);
+
+    var d = kt_draw::Drawing { anchor_count: 2, color: kt_theme::col_bullish(), visible: true, .. };
+    kt_model::copy_str32(d.kind_id, "callout");
+    kt_model::copy_str64(d.text, "Key Resistance");
+    d.anchors[0] = kt_draw::DrawingAnchor { time_ms: 1700000000000, price: 3200.5 };
+    d.anchors[1] = kt_draw::DrawingAnchor { time_ms: 1700086400000, price: 3450.25 };
+    let _ = kt_draw::store_add(drawings, d);
+
+    let tmp_path = "/tmp/ktrade_e2e_workspace.json";
+    app.persist_path.clear(); app.persist_path.append(tmp_path);
+    app.persist_enabled = true;
+    assert(kt_ui::ws_save_workspace(app, drawings));
+    assert(!app.persist_dirty);
+
+    // Reload into fresh workspace + drawing store
+    var app2 = kt_ui::WorkspaceApp { .. };
+    var arena2 = kt_model::IndicatorArena { .. };
+    var drawings2 = kt_draw::DrawingStore { .. };
+    kt_ui::ws_init(app2, arena2, false);
+    app2.persist_path.clear(); app2.persist_path.append(tmp_path);
+    app2.persist_enabled = true;
+    assert(kt_ui::ws_load_workspace(app2, arena2, drawings2));
+
+    assert(!app2.tokens.dark);
+    let is_ja = match app2.locale { Ja => true, _ => false };
+    assert(is_ja);
+    assert(app2.grid_rows == 2 && app2.grid_cols == 2);
+    assert(app2.cells[0].symbol.ticker[..] == "ETHUSDT");
+    assert(app2.cells[0].timeframe[..] == "4h");
+    let is_hc = match app2.cells[0].price_style { HollowCandles => true, _ => false };
+    assert(is_hc);
+    assert(app2.cells[0].show_vpvr);
+    assert(app2.fav_drawings[5] && app2.fav_drawings[67] && !app2.fav_drawings[6]);
+    assert(app2.alerts.len == alerts_before + 1);
+    assert(drawings2.items.len == 1);
+    assert(drawings2.items[0].kind_id[..] == "callout");
+
+    // Corrupted JSON safety check: must fail closed and leave state untouched
+    let bad_path = "/tmp/ktrade_e2e_corrupt.json";
+    assert(write_file(bad_path, "{\"version\":1,\"dark\":tru"));
+    var bad_st = kt_store::PersistedState { .. };
+    var bad_dr = kt_draw::DrawingStore { .. };
+    assert(!kt_store::load_workspace_file(bad_path, bad_st, bad_dr));
+    let _ = delete_file(tmp_path);
+    let _ = delete_file(bad_path);
+}
+
+fn test_ws_frame_and_scrollback_and_replay_isolation() {
+    // 1. RFC 6455 WS frame encode/decode + Binance kline payload parser
+    let payload = "{\"e\":\"kline\",\"E\":1700000100000,\"s\":\"BTCUSDT\",\"k\":{\"t\":1700000000000,\"T\":1700003599999,\"o\":\"64000.50\",\"h\":\"64500.00\",\"l\":\"63900.25\",\"c\":\"64320.75\",\"v\":\"812.40\",\"x\":true}}";
+    var wire: u8[>..] = [];
+    let mask: u8[4] = [0x11, 0x22, 0x33, 0x44];
+    ws::encode_frame(ws::OP_TEXT, payload, true, true, mask, wire);
+    var fr = ws::Frame { .. };
+    assert(ws::decode_frame(wire[..], 65536, fr) == 1);
+    assert(fr.opcode == ws::OP_TEXT);
+
+    var bar = kt_model::OHLCV { .. };
+    var closed = false;
+    assert(kt_data::parse_binance_ws_kline(fr.payload[..], bar, closed));
+    assert(bar.time == 1700000000000);
+    assert(abs(bar.close - 64320.75) < 0.01);
+    assert(closed);
+
+    // 2. Live kline upsert + Replay no-lookahead isolation
+    var app = kt_ui::WorkspaceApp { .. };
+    var arena = kt_model::IndicatorArena { .. };
+    kt_ui::ws_init(app, arena, false);
+    let orig_len = app.cells[0].bars_len;
+    let last_bar = app.raw_bars[app.cells[0].bars_start + orig_len - 1];
+
+    // Enter replay at bar 100
+    kt_replay::replay_enter(app.replay, orig_len, 100);
+    kt_ui::ws_recompute_cell_indicators(app, arena, 0);
+    assert(app.cells[0].disp_len == 101);
+
+    // Push a newer live WS bar while Replay is active -> raw_bars grows, visible replay stays strictly 101!
+    let next_bar = kt_model::OHLCV {
+        time: last_bar.time + app.cells[0].interval_ms,
+        open: last_bar.close, high: last_bar.close * 1.02, low: last_bar.close * 0.99,
+        close: last_bar.close * 1.01, volume: 999.0,
+    };
+    assert(kt_ui::ws_apply_live_kline(app, arena, 0, next_bar));
+    assert(app.cells[0].bars_len == orig_len + 1);
+    assert(app.cells[0].disp_len == 101); // Zero lookahead leakage!
+
+    // Stale bar strictly older than last_t must be rejected by live kline path
+    let stale_bar = kt_model::OHLCV { time: last_bar.time - 1000, open: 1.0, high: 1.0, low: 1.0, close: 1.0, volume: 1.0 };
+    assert(!kt_ui::ws_apply_live_kline(app, arena, 0, stale_bar));
+
+    // Exit replay & test historical left-edge scrollback prepend
+    kt_replay::replay_exit(app.replay);
+    let before_n = app.cells[0].bars_len;
+    let added = kt_ui::ws_prepend_older_bars(app, arena, 0, 120);
+    assert(added == 120);
+    assert(app.cells[0].bars_len == before_n + 120);
+
+    // Verify strict monotonic ascending timestamps across all prepended + existing bars
+    let st = app.cells[0].bars_start;
+    let en = st + app.cells[0].bars_len;
+    for i in (st + 1)..en {
+        assert(app.raw_bars[i].time > app.raw_bars[i - 1].time);
+    }
+}
+
+fn click_hit(
+    app: kt_ui::WorkspaceApp&,
+    arena: kt_model::IndicatorArena&,
+    drawings: kt_draw::DrawingStore&,
+    heatmap: kt_heatmap::HeatmapSurface&,
+    canvas: kt_gpu::KtCanvas&,
+    act: kt_ui::HitAction,
+    match_a0: bool = false,
+    a0: i64 = 0,
+    match_a1: bool = false,
+    a1: i64 = 0,
+) -> bool {
+    kt_ui::ws_render_frame(app, arena, drawings, heatmap, canvas, 1440.0, 900.0, 1.0);
+    for hb in app.hits {
+        if hb.action == act && (!match_a0 || hb.arg0 == a0) && (!match_a1 || hb.arg1 == a1) {
+            kt_ui::ws_on_mouse_down(app, arena, drawings, heatmap, hb.x + hb.w * 0.5, hb.y + hb.h * 0.5, 1, 1, 1440.0, 900.0);
+            kt_ui::ws_on_mouse_up(app);
+            return true;
+        }
+    }
+    false
+}
+
+fn test_indicator_settings_and_drawing_inline_text_and_custom_tf() {
+    var app = kt_ui::WorkspaceApp { .. };
+    var arena = kt_model::IndicatorArena { .. };
+    var drawings = kt_draw::DrawingStore { .. };
+    var heatmap = kt_heatmap::HeatmapSurface { .. };
+    var canvas = kt_gpu::KtCanvas { .. };
+    kt_ui::ws_init(app, arena, false);
+
+    // 1. Click real rendered LegendEditInd gear hitbox -> adjust param0 + color0 via real modal hitboxes
+    assert(app.cell_inds.len > 0);
+    let old_p0 = app.cell_inds[0].inst.param0;
+    assert(click_hit(app, arena, drawings, heatmap, canvas, kt_ui::HitAction.LegendEditInd, true, 0, true, 0));
+    let is_ind_set = match app.overlay { IndicatorSettings => true, _ => false };
+    assert(is_ind_set);
+    assert(click_hit(app, arena, drawings, heatmap, canvas, kt_ui::HitAction.IndParamStep, true, 0, true, 1));
+    assert(abs(app.cell_inds[0].inst.param0 - (old_p0 + 1.0)) < 0.001);
+    assert(click_hit(app, arena, drawings, heatmap, canvas, kt_ui::HitAction.IndColorPick, true, 3));
+    let exp_c = kt_theme::categorical_at(3);
+    assert(abs(app.cell_inds[0].inst.color0.r - exp_c.r) < 0.01);
+    assert(click_hit(app, arena, drawings, heatmap, canvas, kt_ui::HitAction.CloseOverlay));
+
+    // 2. Select drawing -> click real floating toolbar DrawingEditText hitbox -> type + Backspace + Enter -> Undo
+    var d = kt_draw::Drawing { anchor_count: 1, color: kt_theme::col_info(), visible: true, .. };
+    kt_model::copy_str32(d.kind_id, "text");
+    kt_model::copy_str64(d.text, "Old");
+    d.anchors[0] = kt_draw::DrawingAnchor { time_ms: 1700000000000, price: 65000.0 };
+    let did = kt_draw::store_add(drawings, d);
+    kt_draw::store_select(drawings, did);
+
+    assert(click_hit(app, arena, drawings, heatmap, canvas, kt_ui::HitAction.DrawingEditText));
+    let is_dtxt = match app.overlay { DrawingTextEdit => true, _ => false };
+    assert(is_dtxt);
+    assert(app.draw_text_buf[..] == "Old");
+    kt_ui::ws_on_key_down(app, drawings, "Backspace", false, false, 1440.0, 900.0);
+    kt_ui::ws_on_text_input(app, 'K');
+    kt_ui::ws_on_key_down(app, drawings, "Enter", false, false, 1440.0, 900.0);
+    assert(drawings.items[0].text[..] == "OlK");
+    assert(kt_draw::store_undo(drawings));
+    assert(drawings.items[0].text[..] == "Old");
+
+    // 3. Open TimeframeMenu -> click real custom timeframe pill ("3m")
+    assert(click_hit(app, arena, drawings, heatmap, canvas, kt_ui::HitAction.OpenTimeframeMenu));
+    assert(click_hit(app, arena, drawings, heatmap, canvas, kt_ui::HitAction.SelectCustomTf, true, 0));
+    assert(app.cells[0].timeframe[..] == "3m");
+}
+
+fn test_pine_inputs_and_strategy_backtest() {
+    var bars: kt_model::OHLCV[>..] = [];
+    kt_data::generate_fixture_bars("BTCUSDT", "1h", 260, bars);
+
+    let strat_src = "strategy(\"Dual EMA Cross\", overlay=true)\nfast_len = input.int(5, \"Fast EMA\")\nslow_len = input.int(15, \"Slow EMA\")\nfast = ta.ema(close, fast_len)\nslow = ta.ema(close, slow_len)\nplot(fast, title=\"Fast\", color=#22c55e, linewidth=2)\nplot(slow, title=\"Slow\", color=#f59e0b, linewidth=2)\nstrategy.entry(\"Long\", strategy.long, when=ta.crossover(fast, slow))\nstrategy.close(\"Long\", when=ta.crossunder(fast, slow))\n";
+
+    var inst = kt_model::IndicatorInstance { uid: 99, overlay: true, visible: true, .. };
+    var arena = kt_model::IndicatorArena { .. };
+    var rep = kt_script::BacktestReport { .. };
+    var ins: kt_script::PineInputSpec[8] = [kt_script::PineInputSpec { .. }; 8];
+    var inc: i64 = 0;
+
+    let diag = kt_script::run_pine_script_full(strat_src, bars[..], inst, arena, rep, ins, inc);
+    assert(diag.ok);
+    assert(inc == 2);
+    assert(ins[0].name[..] == "fast_len" && abs(ins[0].value - 5.0) < 0.001);
+    assert(ins[1].name[..] == "slow_len" && abs(ins[1].value - 15.0) < 0.001);
+    assert(inst.series_len == 2);
+    assert(rep.is_strategy);
+    assert(rep.total_trades > 0);
+    assert(rep.wins + rep.losses == rep.total_trades);
+    assert(rep.win_rate_pct >= 0.0 && rep.win_rate_pct <= 100.0);
+    assert(rep.max_drawdown_pct >= 0.0 && rep.max_drawdown_pct <= 100.0);
+    assert(inst.trade_len >= rep.total_trades * 2);
+
+    // Transactional rollback check on broken strategy line
+    let bad_src = "strategy(\"Bad\")\nplot(ta.ema(close, 5))\nstrategy.entry(\"Long\", strategy.long, when=nonexistent_var)\n";
+    let saved_s = arena.series.len;
+    let saved_t = arena.trades.len;
+    let bad_diag = kt_script::run_pine_script_full(bad_src, bars[..], inst, arena, rep, ins, inc);
+    assert(!bad_diag.ok);
+    assert(bad_diag.line_num == 3);
+    assert(arena.series.len == saved_s);
+    assert(arena.trades.len == saved_t);
+}
+
+fn main() {
+    test_atomic_persistence_roundtrip();
+    test_ws_frame_and_scrollback_and_replay_isolation();
+    test_indicator_settings_and_drawing_inline_text_and_custom_tf();
+    test_pine_inputs_and_strategy_backtest();
+    write_stdout("roadmap_e2e_tests: ALL PASS\n");
+}

@@ -16,9 +16,11 @@ import src.core.scripting.engine;
 import src.core.drawings.drawings;
 import src.core.replay.replay;
 import src.core.heatmap.heatmap;
+import src.core.storage.persistence;
 import src.data.bar_store;
 import src.data.fixture_provider;
 import src.data.live_providers;
+import src.data.ws_stream;
 import src.renderer.coord_system;
 import src.renderer.scene_graph;
 import src.renderer.chart_painter;
@@ -39,6 +41,8 @@ enum OverlayKind {
     SettingsDialog,
     ShortcutsModal,
     LanguageMenu,
+    IndicatorSettings,
+    DrawingTextEdit,
 }
 
 enum SidePanelTab {
@@ -134,6 +138,12 @@ enum HitAction {
     OpenLanguageMenu,
     SelectLocale,        // arg0 = locale index 0..7
     ToggleDrawingFav,    // arg0 = draw_catalog index
+    LegendEditInd,       // arg0 = cell_idx, arg1 = slot_idx
+    IndParamStep,        // arg0 = param_idx (0..2), arg1 = delta (-1|+1)
+    IndColorPick,        // arg0 = color_idx (0..7)
+    DrawingEditText,     // open inline text editor for selected drawing
+    DrawingTextCommit,   // commit draw_text_buf onto selected drawing
+    SelectCustomTf,      // arg0 = custom timeframe index (0..4)
 }
 
 struct HitBox {
@@ -243,6 +253,15 @@ root struct WorkspaceApp {
     side_scroll:       i64 = 0,
     script_editor_buf: u8[..512] = "indicator(\"Custom EMA\", overlay=true)\nplot(ta.ema(close, 20), title=\"EMA 20\", color=#ff9800, linewidth=2)",
     script_err_msg:    u8[..128] = "",
+    last_backtest:     kt_script::BacktestReport = kt_script::BacktestReport { .. },
+    edit_ind_slot:     i64 = -1,
+    draw_text_buf:     u8[..64] = "",
+
+    // Atomic local workspace persistence & scrollback state
+    persist_path:      u8[..256] = "",
+    persist_enabled:   bool = false,
+    persist_dirty:     bool = false,
+    scrollback_busy:   bool = false,
 
     // Cached static catalogs (built once in ws_init -> zero per-frame allocations in overlays!)
     ind_catalog:       kt_ind::IndicatorSpec[>..] = [],
@@ -658,4 +677,194 @@ fn ws_serialize_json(app: const WorkspaceApp&, out: u8[>..]&) {
         out.push('}');
     }
     out.append("]}");
+}
+
+fn custom_tf_at(idx: i64) -> const u8[:] {
+    if idx == 0 { return "3m"; }
+    if idx == 1 { return "45m"; }
+    if idx == 2 { return "2h"; }
+    if idx == 3 { return "6h"; }
+    "12h"
+}
+
+// Prepend strictly older historical bars onto `cell_idx` (infinite left scrollback) without shifting user view
+fn ws_prepend_older_bars(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena&, cell_idx: i32, count: i64 = 120) -> i64 {
+    let ci = clamp(cell_idx as i64, 0, 15);
+    let old_len = app.cells[ci].bars_len;
+    if old_len <= 0 || app.scrollback_busy { return 0; }
+    app.scrollback_busy = true;
+
+    let first_bar = app.raw_bars[app.cells[ci].bars_start];
+    let step_ms = max(1000, app.cells[ci].interval_ms);
+    var older: kt_model::OHLCV[>..] = [];
+    var fetched_live = false;
+    if app.live_mode {
+        var err: u8[>..] = [];
+        fetched_live = kt_data::fetch_binance_bars_before(
+            app.cells[ci].symbol.ticker[..], app.cells[ci].timeframe[..],
+            first_bar.time, count, older, err
+        );
+    }
+    if !fetched_live {
+        // Deterministic strictly-older fixture continuation anchored smoothly to `first_bar.open`
+        let n = clamp(count, 10, 240);
+        var rng = kt_data::seed_for_symbol(app.cells[ci].symbol.ticker[..], app.cells[ci].timeframe[..]) ^ (first_bar.time as! u64);
+        var px = first_bar.open;
+        var rev: kt_model::OHLCV[>..] = [];
+        for k in 0..n {
+            let t_ms = first_bar.time - ((k + 1) * step_ms);
+            let r1 = (kt_data::next_rand(rng) - 0.5) * 0.012;
+            let r2 = kt_data::next_rand(rng) * 0.006;
+            let r3 = kt_data::next_rand(rng) * 0.006;
+            let c_px = max(0.01, px);
+            let o_px = max(0.01, c_px * (1.0 - r1));
+            let hi = max(o_px, c_px) * (1.0 + r2);
+            let lo = max(0.005, min(o_px, c_px) * (1.0 - r3));
+            let vol = 400.0 + kt_data::next_rand(rng) * 1800.0;
+            rev.push(kt_model::OHLCV { time: t_ms, open: o_px, high: hi, low: lo, close: c_px, volume: vol });
+            px = o_px;
+        }
+        for k in 0..rev.len { older.push(rev[rev.len - 1 - k]); }
+    }
+
+    var store = kt_data::BarStore { .. };
+    kt_data::bar_store_set(store, app.raw_bars[app.cells[ci].bars_start..(app.cells[ci].bars_start + old_len)]);
+    let added = kt_data::bar_store_prepend(store, older[..]);
+    if added > 0 {
+        let new_start = app.raw_bars.len;
+        for b in store.bars { app.raw_bars.push(b); }
+        app.cells[ci].bars_start = new_start;
+        app.cells[ci].bars_len   = store.bars.len;
+        app.cells[ci].interval_ms = store.interval_ms;
+        if app.replay.active && ci == app.active_cell {
+            app.replay.total_bars = store.bars.len;
+            app.replay.cut_bar_idx = clamp(app.replay.cut_bar_idx + added, 0, max(0, store.bars.len - 1));
+        }
+        ws_recompute_cell_indicators(app, ind_arena, cell_idx);
+    }
+    app.scrollback_busy = false;
+    added
+}
+
+// Upsert one live WebSocket kline tick into the active cell while respecting Replay no-lookahead
+fn ws_apply_live_kline(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena&, cell_idx: i32, bar: kt_model::OHLCV) -> bool {
+    let ci = clamp(cell_idx as i64, 0, 15);
+    let cur_len = app.cells[ci].bars_len;
+    if cur_len <= 0 { return false; }
+    let start = app.cells[ci].bars_start;
+    let last_idx = start + cur_len - 1;
+    let last_t = app.raw_bars[last_idx].time;
+    if bar.time < last_t { return false; }
+    if bar.time == last_t {
+        app.raw_bars[last_idx] = bar;
+    } else {
+        // Append new candle into contiguous slice
+        if start + cur_len == app.raw_bars.len {
+            app.raw_bars.push(bar);
+        } else {
+            let new_start = app.raw_bars.len;
+            for k in 0..cur_len { app.raw_bars.push(app.raw_bars[start + k]); }
+            app.raw_bars.push(bar);
+            app.cells[ci].bars_start = new_start;
+        }
+        app.cells[ci].bars_len = cur_len + 1;
+        if app.replay.active && ci == app.active_cell {
+            app.replay.total_bars = app.cells[ci].bars_len;
+        }
+    }
+    // Always re-evaluate display bars & indicators (Replay slice strictly caps visible bars at cut_bar_idx!)
+    ws_recompute_cell_indicators(app, ind_arena, cell_idx);
+    true
+}
+
+fn ws_capture_persisted(app: const WorkspaceApp&, st: kt_store::PersistedState&) {
+    st = kt_store::PersistedState { .. };
+    st.dark_theme = app.tokens.dark;
+    let lc = kt_i18n::locale_code(app.locale);
+    st.locale_code.clear(); st.locale_code.append(lc[0..min(lc.len, 16)]);
+    st.grid_rows = app.grid_rows;
+    st.grid_cols = app.grid_cols;
+    let ac = clamp(app.active_cell as i64, 0, 15);
+    st.active_symbol.clear(); st.active_symbol.append(app.cells[ac].symbol.ticker[..]);
+    st.active_timeframe.clear(); st.active_timeframe.append(app.cells[ac].timeframe[..]);
+    st.price_style_ord = match app.cells[ac].price_style {
+        Candles => 0, HollowCandles => 1, Bars => 2, Line => 3, LineMarkers => 4,
+        StepLine => 5, Area => 6, Baseline => 7, Columns => 8, HeikinAshi => 9,
+    };
+    st.tz_idx = app.tz_idx;
+    st.session_ord = match app.session { Regular => 0, Extended => 1, All => 2 };
+    st.show_volume = app.cells[ac].show_volume;
+    st.show_vpvr = app.cells[ac].show_vpvr;
+    st.show_grid_v = app.cells[ac].show_grid_v;
+    st.show_grid_h = app.cells[ac].show_grid_h;
+    st.show_watermark = app.cells[ac].show_watermark;
+    for i in 0..96 { st.fav_drawings[i] = app.fav_drawings[i]; }
+    let acnt = min(app.alerts.len, 16);
+    st.alert_count = acnt as i32;
+    for i in 0..acnt {
+        st.alert_prices[i] = app.alerts[i].price;
+        st.alert_above[i] = app.alerts[i].above;
+    }
+}
+
+fn ws_apply_persisted(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena&, st: const kt_store::PersistedState&) {
+    app.theme_mode = if st.dark_theme { kt_theme::ThemeMode.Dark } else { kt_theme::ThemeMode.Light };
+    app.tokens = kt_theme::tokens_for_mode(app.theme_mode);
+    app.locale = kt_i18n::locale_from_code(st.locale_code[..]);
+    app.tz_idx = clamp(st.tz_idx, 0, 5);
+    app.session = if st.session_ord == 0 { kt_model::MarketSession.Regular }
+                  else if st.session_ord == 1 { kt_model::MarketSession.Extended }
+                  else { kt_model::MarketSession.All };
+    for i in 0..96 { app.fav_drawings[i] = st.fav_drawings[i]; }
+
+    if st.grid_rows != app.grid_rows || st.grid_cols != app.grid_cols {
+        ws_set_layout(app, ind_arena, st.grid_rows, st.grid_cols, 1440.0, 900.0);
+    }
+    if st.active_symbol.len > 0 && st.active_timeframe.len > 0 {
+        ws_load_cell_data(app, ind_arena, 0, st.active_symbol[..], st.active_timeframe[..], 260);
+    }
+    app.cells[0].price_style = if st.price_style_ord == 1 { kt_model::PriceStyle.HollowCandles }
+                               else if st.price_style_ord == 2 { kt_model::PriceStyle.Bars }
+                               else if st.price_style_ord == 3 { kt_model::PriceStyle.Line }
+                               else if st.price_style_ord == 4 { kt_model::PriceStyle.LineMarkers }
+                               else if st.price_style_ord == 5 { kt_model::PriceStyle.StepLine }
+                               else if st.price_style_ord == 6 { kt_model::PriceStyle.Area }
+                               else if st.price_style_ord == 7 { kt_model::PriceStyle.Baseline }
+                               else if st.price_style_ord == 8 { kt_model::PriceStyle.Columns }
+                               else if st.price_style_ord == 9 { kt_model::PriceStyle.HeikinAshi }
+                               else { kt_model::PriceStyle.Candles };
+    app.cells[0].show_volume = st.show_volume;
+    app.cells[0].show_vpvr = st.show_vpvr;
+    app.cells[0].show_grid_v = st.show_grid_v;
+    app.cells[0].show_grid_h = st.show_grid_h;
+    app.cells[0].show_watermark = st.show_watermark;
+    ws_recompute_cell_indicators(app, ind_arena, 0);
+
+    app.alerts.clear();
+    let acnt = clamp(st.alert_count, 0, 16);
+    for i in 0..acnt {
+        var al = kt_model::PriceAlert { id: app.next_alert_id, price: st.alert_prices[i], above: st.alert_above[i], active: true, .. };
+        app.next_alert_id += 1;
+        kt_model::copy_str32(al.symbol, app.cells[0].symbol.ticker[..]);
+        kt_model::copy_str64(al.note, "Saved Price Alert");
+        app.alerts.push(al);
+    }
+}
+
+fn ws_save_workspace(app: WorkspaceApp&, drawings: const kt_draw::DrawingStore&) -> bool {
+    if !app.persist_enabled || app.persist_path.len == 0 { return false; }
+    var st = kt_store::PersistedState { .. };
+    ws_capture_persisted(app, st);
+    let ok = kt_store::save_workspace_atomic(app.persist_path[..], st, drawings);
+    if ok { app.persist_dirty = false; }
+    ok
+}
+
+fn ws_load_workspace(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena&, drawings: kt_draw::DrawingStore&) -> bool {
+    if !app.persist_enabled || app.persist_path.len == 0 { return false; }
+    var st = kt_store::PersistedState { .. };
+    if !kt_store::load_workspace_file(app.persist_path[..], st, drawings) { return false; }
+    ws_apply_persisted(app, ind_arena, st);
+    app.persist_dirty = false;
+    true
 }

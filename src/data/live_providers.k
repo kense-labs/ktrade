@@ -202,6 +202,49 @@ fn fetch_binance_bars(symbol: const u8[:], tf: const u8[:], limit: i64, out: kt_
     false
 }
 
+// Fetch historical Binance klines strictly before `end_time_ms` (infinite scrollback pagination)
+fn fetch_binance_bars_before(symbol: const u8[:], tf: const u8[:], end_time_ms: i64, limit: i64, out: kt_model::OHLCV[>..]&, err: u8[>..]&) -> bool {
+    if end_time_ms <= 0 { return false; }
+    let lim = clamp(limit, 10, 500);
+    let interval = kt_model::binance_interval(tf);
+    let is_futures = ends_with(symbol, ".P");
+    let api_sym: const u8[:] = if is_futures { symbol[0..(symbol.len - 2)] } else { symbol };
+
+    var url: u8[>..] = [];
+    if is_futures {
+        url.append("https://fapi.binance.com/fapi/v1/klines?symbol=");
+    } else {
+        url.append("https://api.binance.com/api/v3/klines?symbol=");
+    }
+    url.append(api_sym);
+    url.append("&interval=");
+    url.append(interval);
+    url.append("&endTime=");
+    format(url, end_time_ms - 1);
+    url.append("&limit=");
+    format(url, lim);
+
+    var body: u8[>..] = [];
+    if http_fetch("GET", url[..], "", body, err) {
+        if parse_binance_klines(body[..], out) { return true; }
+    }
+    if !is_futures {
+        url.clear();
+        url.append("https://api.binance.us/api/v3/klines?symbol=");
+        url.append(api_sym);
+        url.append("&interval=");
+        url.append(interval);
+        url.append("&endTime=");
+        format(url, end_time_ms - 1);
+        url.append("&limit=");
+        format(url, lim);
+        if http_fetch("GET", url[..], "", body, err) {
+            if parse_binance_klines(body[..], out) { return true; }
+        }
+    }
+    false
+}
+
 // Parse Coinbase candles JSON: [[time_sec, low, high, open, close, volume], ...] (descending!)
 fn parse_coinbase_candles(raw: const u8[:], out: kt_model::OHLCV[>..]&) -> bool {
     var tmp: kt_model::OHLCV[>..] = [];

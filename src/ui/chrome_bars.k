@@ -783,9 +783,12 @@ fn paint_cell_statusline_and_legends(c: kt_gpu::KtCanvas&, app: WorkspaceApp&, i
                 }
             }
             let eh = ws_push_hit(app, lx + 2.0, ly, 16.0, 16.0, HitAction.LegendToggleVis, cell_idx, si, 1);
-            let rh = ws_push_hit(app, lx + 20.0, ly, 16.0, 16.0, HitAction.LegendRemoveInd, cell_idx, si, 1);
-            if eh || !inst.visible { draw_icon(c, if inst.visible { IconId.Eye } else { IconId.EyeOff }, lx + 10.0, ly + 8.0, 11.0, tok.fg_muted); }
-            if rh { draw_icon(c, IconId.CloseX, lx + 28.0, ly + 8.0, 9.0, tok.danger); }
+            let gh = ws_push_hit(app, lx + 19.0, ly, 16.0, 16.0, HitAction.LegendEditInd, cell_idx, si, 1);
+            let rh = ws_push_hit(app, lx + 36.0, ly, 16.0, 16.0, HitAction.LegendRemoveInd, cell_idx, si, 1);
+            let row_hov = eh || gh || rh;
+            if row_hov || !inst.visible { draw_icon(c, if inst.visible { IconId.Eye } else { IconId.EyeOff }, lx + 10.0, ly + 8.0, 11.0, if eh { tok.fg_bright } else { tok.fg_muted }); }
+            if row_hov { draw_icon(c, IconId.Gear, lx + 27.0, ly + 8.0, 10.5, if gh { tok.accent_bright } else { tok.fg_muted }); }
+            if row_hov { draw_icon(c, IconId.CloseX, lx + 44.0, ly + 8.0, 9.0, if rh { tok.danger } else { tok.fg_muted }); }
             ly += 18.0;
         }
         if cell.show_volume && dslice.len > 0 {
@@ -908,7 +911,7 @@ fn paint_floating_bars(c: kt_gpu::KtCanvas&, app: WorkspaceApp&, drawings: const
                 break;
             }
         }
-        let dw: f32 = 358.0;
+        let dw: f32 = 386.0;
         let dh: f32 = 34.0;
         let main_b = app.cells[app.active_cell].panes.panes[0].bounds;
         let dx = max(main_b.x + 12.0, main_b.x + main_b.data_w - dw - 14.0);
@@ -963,6 +966,12 @@ fn paint_floating_bars(c: kt_gpu::KtCanvas&, app: WorkspaceApp&, drawings: const
 
         kt_gpu::canvas_fill_rect(c, sx + 2.0, dy + 7.0, 1.0, 20.0, tok.border_strong);
         sx += 8.0;
+
+        // Inline Text Label Editor button (`T`)
+        let eth = ws_push_hit(app, sx, dy + 4.0, 26.0, 26.0, HitAction.DrawingEditText, 0, 0, 2);
+        if eth { kt_gpu::canvas_rounded_rect(c, sx, dy + 4.0, 26.0, 26.0, 4.0, tok.hover); }
+        draw_icon(c, IconId.TextTool, sx + 13.0, dy + 17.0, 13.0, if eth { tok.accent_bright } else { tok.fg });
+        sx += 28.0;
 
         // Clone / Duplicate drawing (crisp dual-square vector icon)
         let clh = ws_push_hit(app, sx, dy + 4.0, 26.0, 26.0, HitAction.DrawingCloneSel, 0, 0, 2);

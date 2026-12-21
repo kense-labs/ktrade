@@ -90,8 +90,8 @@ fn paint_overlays_and_toasts(c: kt_gpu::KtCanvas&, app: WorkspaceApp&, drawings:
         TimeframeMenu => {
             let x: f32 = 160.0;
             let y: f32 = kt_theme::TOPBAR_H + 5.0;
-            let w: f32 = 186.0;
-            let h: f32 = 336.0;
+            let w: f32 = 204.0;
+            let h: f32 = 406.0;
             paint_popover_box(c, tok, x, y, w, h, 10.0);
             var ry = y + 8.0;
             let cur_tf = app.cells[app.active_cell].timeframe[..];
@@ -120,6 +120,21 @@ fn paint_overlays_and_toasts(c: kt_gpu::KtCanvas&, app: WorkspaceApp&, drawings:
                 kt_gpu::canvas_text_vcenter(c, x + 42.0, ry, 30.0, lbl, 12.5, kt_gpu::FontWeight.Medium, false, if is_cur { active_row_fg(tok) } else { tok.fg_bright });
                 if is_cur { draw_icon(c, IconId.Check, x + w - 20.0, ry + 15.0, 12.0, active_row_fg(tok)); }
                 ry += 32.0;
+            }
+            // Custom interval pill bar (3m, 45m, 2h, 6h, 12h)
+            kt_gpu::canvas_fill_rect(c, x + 12.0, ry + 1.0, w - 24.0, 1.0, tok.border_soft);
+            ry += 6.0;
+            kt_gpu::canvas_text_vcenter(c, x + 14.0, ry, 18.0, "CUSTOM", 10.5, kt_gpu::FontWeight.SemiBold, false, kt_theme::with_alpha(tok.fg, 0.72));
+            ry += 22.0;
+            var cx = x + 10.0;
+            for k in 0..5 {
+                let ctf = custom_tf_at(k);
+                let is_c = (cur_tf == ctf);
+                let cw: f32 = 34.0;
+                let ch = ws_push_hit(app, cx, ry, cw, 24.0, HitAction.SelectCustomTf, k, 0, 2);
+                kt_gpu::canvas_rounded_rect(c, cx, ry, cw, 24.0, 5.0, if is_c { kt_theme::with_alpha(tok.accent, 0.22) } else if ch { tok.hover_strong } else { tok.surface_sunken }, if is_c { tok.accent } else { tok.border_soft }, 1.0);
+                kt_gpu::canvas_text_vcenter(c, cx, ry, 24.0, ctf, 10.5, kt_gpu::FontWeight.Medium, false, if is_c { active_row_fg(tok) } else { tok.fg_bright }, kt_gpu::TextAlign.Center, cw);
+                cx += cw + 3.5;
             }
         },
         PriceStyleMenu => {
@@ -500,10 +515,20 @@ fn paint_overlays_and_toasts(c: kt_gpu::KtCanvas&, app: WorkspaceApp&, drawings:
                 }
                 if app.script_err_msg.len > 0 {
                     kt_gpu::canvas_text_vcenter(c, lx, my + 378.0, 22.0, app.script_err_msg[..], 11.5, kt_gpu::FontWeight.Medium, false, tok.danger);
+                } else if app.last_backtest.is_strategy {
+                    // Strategy Backtest Metrics Summary Strip
+                    let bt = app.last_backtest;
+                    kt_gpu::canvas_rounded_rect(c, lx, my + 374.0, lw, 30.0, 6.0, tok.surface_sunken, tok.border_soft, 1.0);
+                    var bbuf: u8[>..] = [];
+                    bbuf.append("Trades: "); format(bbuf, bt.total_trades);
+                    bbuf.append("  |  Win: "); kt_format::format_fixed(bbuf, bt.win_rate_pct, 1, false, false); bbuf.push('%');
+                    bbuf.append("  |  PnL: "); kt_format::format_fixed(bbuf, bt.net_pnl_pct, 2, false, true); bbuf.push('%');
+                    bbuf.append("  |  MaxDD: "); kt_format::format_fixed(bbuf, bt.max_drawdown_pct, 2, false, false); bbuf.push('%');
+                    kt_gpu::canvas_text_vcenter(c, lx + 10.0, my + 374.0, 30.0, bbuf[..], 11.0, kt_gpu::FontWeight.SemiBold, true, if bt.net_pnl_pct >= 0.0 { tok.up } else { tok.down });
                 }
-                let run_h = ws_push_hit(app, lx, my + 410.0, 184.0, 34.0, HitAction.RunCustomScript, 0, 0, 2);
-                kt_gpu::canvas_rounded_rect(c, lx, my + 410.0, 184.0, 34.0, 6.0, if run_h { tok.accent_bright } else { tok.accent });
-                kt_gpu::canvas_text_vcenter(c, lx, my + 410.0, 34.0, kt_i18n::tr(app.locale, kt_i18n::MsgId.PineRunAdd), 12.5, kt_gpu::FontWeight.SemiBold, false, tok.fg_on_fill, kt_gpu::TextAlign.Center, 184.0);
+                let run_h = ws_push_hit(app, lx, my + 412.0, 184.0, 34.0, HitAction.RunCustomScript, 0, 0, 2);
+                kt_gpu::canvas_rounded_rect(c, lx, my + 412.0, 184.0, 34.0, 6.0, if run_h { tok.accent_bright } else { tok.accent });
+                kt_gpu::canvas_text_vcenter(c, lx, my + 412.0, 34.0, kt_i18n::tr(app.locale, kt_i18n::MsgId.PineRunAdd), 12.5, kt_gpu::FontWeight.SemiBold, false, tok.fg_on_fill, kt_gpu::TextAlign.Center, 184.0);
             } else {
                 // Search Input Bar inside IndicatorPicker (uses cached app.ind_catalog + scrollable list!)
                 let sb_y = my + 56.0;
@@ -780,6 +805,103 @@ fn paint_overlays_and_toasts(c: kt_gpu::KtCanvas&, app: WorkspaceApp&, drawings:
                 }
                 ry += 34.0;
             }
+        },
+        IndicatorSettings => {
+            kt_gpu::canvas_fill_rect(c, 0.0, 0.0, win_w, win_h, tok.backdrop);
+            let _ = ws_push_hit(app, 0.0, 0.0, win_w, win_h, HitAction.CloseOverlay, 0, 0, 1);
+            let mw: f32 = 432.0;
+            let mh: f32 = 342.0;
+            let mx = (win_w - mw) * 0.5;
+            let my = (win_h - mh) * 0.5;
+            paint_popover_box(c, tok, mx, my, mw, mh, 10.0);
+
+            let slot = app.edit_ind_slot;
+            let valid = (slot >= 0 && slot < app.cell_inds.len);
+            draw_icon(c, IconId.Gear, mx + 24.0, my + 24.0, 14.5, tok.fg_bright);
+            let hdr_t = if valid { app.cell_inds[slot].inst.title[..] } else { "Indicator Settings" };
+            kt_gpu::canvas_text_vcenter(c, mx + 38.0, my + 8.0, 32.0, hdr_t, 14.0, kt_gpu::FontWeight.SemiBold, false, tok.fg_bright);
+            let ch = ws_push_hit(app, mx + mw - 40.0, my + 10.0, 28.0, 28.0, HitAction.CloseOverlay, 0, 0, 2);
+            if ch { kt_gpu::canvas_rounded_rect(c, mx + mw - 40.0, my + 10.0, 28.0, 28.0, 4.0, tok.hover); }
+            draw_icon(c, IconId.CloseX, mx + mw - 26.0, my + 24.0, 13.0, tok.fg_muted);
+            kt_gpu::canvas_fill_rect(c, mx, my + 48.0, mw, 1.0, tok.border_soft);
+
+            if valid {
+                let inst = app.cell_inds[slot].inst;
+                var ry = my + 60.0;
+                kt_gpu::canvas_text_vcenter(c, mx + 20.0, ry, 18.0, "INPUTS", 10.5, kt_gpu::FontWeight.SemiBold, false, kt_theme::with_alpha(tok.fg, 0.72));
+                ry += 24.0;
+                let plbls: (const u8[:])[3] = ["Length / Period 1", "Period 2 / Multiplier", "Signal / Offset"];
+                let pvals: f64[3] = [inst.param0, inst.param1, inst.param2];
+                var vbuf: u8[>..] = [];
+                for pi in 0..3 {
+                    kt_gpu::canvas_text_vcenter(c, mx + 20.0, ry, 32.0, plbls[pi], 12.5, kt_gpu::FontWeight.Medium, false, tok.fg_bright);
+                    let bx = mx + mw - 142.0;
+                    let mh_btn = ws_push_hit(app, bx, ry + 3.0, 28.0, 26.0, HitAction.IndParamStep, pi, -1, 2);
+                    kt_gpu::canvas_rounded_rect(c, bx, ry + 3.0, 28.0, 26.0, 5.0, if mh_btn { tok.hover_strong } else { tok.surface_sunken }, tok.border_strong, 1.0);
+                    kt_gpu::canvas_text_vcenter(c, bx, ry + 3.0, 26.0, "-", 14.0, kt_gpu::FontWeight.SemiBold, false, tok.fg_bright, kt_gpu::TextAlign.Center, 28.0);
+
+                    kt_gpu::canvas_rounded_rect(c, bx + 32.0, ry + 3.0, 58.0, 26.0, 5.0, tok.surface_sunken, tok.border_soft, 1.0);
+                    vbuf.clear();
+                    kt_format::format_fixed(vbuf, pvals[pi], if abs(pvals[pi] - floor(pvals[pi])) > 0.01 { 1 } else { 0 }, false, false);
+                    kt_gpu::canvas_text_vcenter(c, bx + 32.0, ry + 3.0, 26.0, vbuf[..], 12.0, kt_gpu::FontWeight.Medium, true, tok.fg_bright, kt_gpu::TextAlign.Center, 58.0);
+
+                    let ph_btn = ws_push_hit(app, bx + 94.0, ry + 3.0, 28.0, 26.0, HitAction.IndParamStep, pi, 1, 2);
+                    kt_gpu::canvas_rounded_rect(c, bx + 94.0, ry + 3.0, 28.0, 26.0, 5.0, if ph_btn { tok.hover_strong } else { tok.surface_sunken }, tok.border_strong, 1.0);
+                    kt_gpu::canvas_text_vcenter(c, bx + 94.0, ry + 3.0, 26.0, "+", 14.0, kt_gpu::FontWeight.SemiBold, false, tok.fg_bright, kt_gpu::TextAlign.Center, 28.0);
+                    ry += 38.0;
+                }
+
+                kt_gpu::canvas_fill_rect(c, mx + 20.0, ry + 4.0, mw - 40.0, 1.0, tok.border_soft);
+                ry += 14.0;
+                kt_gpu::canvas_text_vcenter(c, mx + 20.0, ry, 18.0, "STYLE COLOR", 10.5, kt_gpu::FontWeight.SemiBold, false, kt_theme::with_alpha(tok.fg, 0.72));
+                ry += 24.0;
+                var sx = mx + 20.0;
+                for ci in 0..8 {
+                    let swc = kt_theme::categorical_at(ci);
+                    let sh = ws_push_hit(app, sx, ry, 30.0, 28.0, HitAction.IndColorPick, ci, 0, 2);
+                    let is_c = abs(inst.color0.r - swc.r) < 0.05 && abs(inst.color0.g - swc.g) < 0.05 && abs(inst.color0.b - swc.b) < 0.05;
+                    kt_gpu::canvas_rounded_rect(c, sx, ry, 30.0, 28.0, 6.0, if is_c { kt_theme::with_alpha(tok.accent, 0.22) } else if sh { tok.hover } else { tok.surface_sunken }, if is_c { tok.accent } else { tok.border_soft }, 1.0);
+                    kt_gpu::canvas_circle(c, sx + 15.0, ry + 14.0, 7.0, swc, 16);
+                    sx += 36.0;
+                }
+            }
+
+            let fy = my + mh - 50.0;
+            kt_gpu::canvas_fill_rect(c, mx, fy, mw, 1.0, tok.border_soft);
+            let ok_h = ws_push_hit(app, mx + mw - 102.0, fy + 9.0, 86.0, 32.0, HitAction.CloseOverlay, 0, 0, 2);
+            kt_gpu::canvas_rounded_rect(c, mx + mw - 102.0, fy + 9.0, 86.0, 32.0, 6.0, if ok_h { tok.accent_bright } else { tok.accent });
+            kt_gpu::canvas_text_vcenter(c, mx + mw - 102.0, fy + 9.0, 32.0, kt_i18n::tr(app.locale, kt_i18n::MsgId.DoneBtn), 12.0, kt_gpu::FontWeight.SemiBold, false, tok.fg_on_fill, kt_gpu::TextAlign.Center, 86.0);
+        },
+        DrawingTextEdit => {
+            kt_gpu::canvas_fill_rect(c, 0.0, 0.0, win_w, win_h, tok.backdrop);
+            let _ = ws_push_hit(app, 0.0, 0.0, win_w, win_h, HitAction.CloseOverlay, 0, 0, 1);
+            let mw: f32 = 420.0;
+            let mh: f32 = 172.0;
+            let mx = (win_w - mw) * 0.5;
+            let my = (win_h - mh) * 0.5;
+            paint_popover_box(c, tok, mx, my, mw, mh, 10.0);
+
+            draw_icon(c, IconId.TextTool, mx + 24.0, my + 24.0, 14.0, tok.fg_bright);
+            kt_gpu::canvas_text_vcenter(c, mx + 38.0, my + 8.0, 32.0, "Edit Drawing Label", 14.0, kt_gpu::FontWeight.SemiBold, false, tok.fg_bright);
+            let ch = ws_push_hit(app, mx + mw - 40.0, my + 10.0, 28.0, 28.0, HitAction.CloseOverlay, 0, 0, 2);
+            if ch { kt_gpu::canvas_rounded_rect(c, mx + mw - 40.0, my + 10.0, 28.0, 28.0, 4.0, tok.hover); }
+            draw_icon(c, IconId.CloseX, mx + mw - 26.0, my + 24.0, 13.0, tok.fg_muted);
+            kt_gpu::canvas_fill_rect(c, mx, my + 48.0, mw, 1.0, tok.border_soft);
+
+            kt_gpu::canvas_rounded_rect(c, mx + 18.0, my + 62.0, mw - 36.0, 36.0, 6.0, tok.surface_sunken, tok.accent, 1.0);
+            let txt = if app.draw_text_buf.len > 0 { app.draw_text_buf[..] } else { "Type annotation label..." };
+            kt_gpu::canvas_text_vcenter(c, mx + 30.0, my + 62.0, 36.0, txt, 12.0, kt_gpu::FontWeight.Regular, true, if app.draw_text_buf.len > 0 { tok.fg_bright } else { tok.fg_faint });
+            let caret_x = mx + 31.0 + app.draw_text_buf.len * 5.9;
+            kt_gpu::canvas_fill_rect(c, min(caret_x, mx + mw - 26.0), my + 70.0, 1.5, 20.0, tok.accent_bright);
+
+            let fy = my + mh - 50.0;
+            kt_gpu::canvas_fill_rect(c, mx, fy, mw, 1.0, tok.border_soft);
+            let cancel_h = ws_push_hit(app, mx + mw - 196.0, fy + 9.0, 84.0, 32.0, HitAction.CloseOverlay, 0, 0, 2);
+            kt_gpu::canvas_rounded_rect(c, mx + mw - 196.0, fy + 9.0, 84.0, 32.0, 6.0, if cancel_h { tok.hover_strong } else { tok.surface }, tok.border_strong, 1.0);
+            kt_gpu::canvas_text_vcenter(c, mx + mw - 196.0, fy + 9.0, 32.0, "Cancel", 12.0, kt_gpu::FontWeight.Medium, false, tok.fg_bright, kt_gpu::TextAlign.Center, 84.0);
+            let save_h = ws_push_hit(app, mx + mw - 102.0, fy + 9.0, 86.0, 32.0, HitAction.DrawingTextCommit, 0, 0, 2);
+            kt_gpu::canvas_rounded_rect(c, mx + mw - 102.0, fy + 9.0, 86.0, 32.0, 6.0, if save_h { tok.accent_bright } else { tok.accent });
+            kt_gpu::canvas_text_vcenter(c, mx + mw - 102.0, fy + 9.0, 32.0, "Apply", 12.0, kt_gpu::FontWeight.SemiBold, false, tok.fg_on_fill, kt_gpu::TextAlign.Center, 86.0);
         },
     }
 

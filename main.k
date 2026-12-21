@@ -21,6 +21,8 @@ import src.core.scripting.engine;
 import src.core.drawings.drawings;
 import src.core.replay.replay;
 import src.core.heatmap.heatmap;
+import src.core.storage.persistence;
+import src.data.ws_stream;
 import src.data.bar_store;
 import src.data.fixture_provider;
 import src.data.live_providers;
@@ -282,7 +284,7 @@ fn run_bench() {
     write_stdout(str("[BENCH 3] 4x4 (16-Cell) Multi-Chart Workspace: avg ", avg3, " ms/frame (", canvas.tri_verts.len, " verts, ", canvas.ops.len, " ops)\n"));
 }
 
-fn run_interactive_desktop(live: bool, light: bool, start_sym: const u8[:], start_loc: kt_i18n::Locale) {
+fn run_interactive_desktop(live: bool, light: bool, start_sym: const u8[:], start_loc: kt_i18n::Locale, cfg_override: const u8[:]) {
     guard gfx::open("KTrade", 1440, 900, gfx::WINDOW_RESIZABLE) else {
         write_stdout("ktrade: failed to open desktop window\n");
         exit(1);
@@ -302,14 +304,35 @@ fn run_interactive_desktop(live: bool, light: bool, start_sym: const u8[:], star
     var ind_arena = kt_model::IndicatorArena { .. };
     var drawings = kt_draw::DrawingStore { .. };
     var heatmap = kt_heatmap::HeatmapSurface { .. };
+    var ws_stream = kt_data::WsKlineStream { .. };
     app.locale = start_loc;
     kt_ui::ws_init(app, ind_arena, live);
+    // Enable atomic local workspace persistence (`~/.config/ktrade/workspace.json` or `--config`)
+    var cfg_p: u8[>..] = [];
+    if cfg_override.len > 0 {
+        cfg_p.append(cfg_override);
+    } else {
+        let _ = kt_store::default_config_path(cfg_p);
+    }
+    if cfg_p.len > 0 {
+        app.persist_path.clear();
+        app.persist_path.append(cfg_p[0..min(cfg_p.len, 256)]);
+        app.persist_enabled = true;
+        let _ = kt_ui::ws_load_workspace(app, ind_arena, drawings);
+    }
     if light {
         app.theme_mode = kt_theme::ThemeMode.Light;
         app.tokens = kt_theme::tokens_for_mode(kt_theme::ThemeMode.Light);
     }
     if start_sym.len > 0 {
         kt_ui::ws_load_cell_data(app, ind_arena, 0, start_sym, "1h", 260);
+    }
+    if live {
+        let _ = kt_data::ws_stream_connect(ws_stream, app.cells[0].symbol.ticker[..], app.cells[0].timeframe[..]);
+    }
+    defer {
+        kt_data::ws_stream_close(ws_stream);
+        let _ = kt_ui::ws_save_workspace(app, drawings);
     }
     var canvas = kt_gpu::KtCanvas { .. };
     var last_ns = time::monotonic_ns();
@@ -350,7 +373,11 @@ fn run_interactive_desktop(live: bool, light: bool, start_sym: const u8[:], star
             }
         }
 
+        let _ = kt_ui::ws_pump_live_stream(app, ind_arena, ws_stream);
         let _ = kt_ui::ws_step_frame(app, ind_arena, dt_sec);
+        if app.persist_dirty && app.drag_mode == 0 {
+            let _ = kt_ui::ws_save_workspace(app, drawings);
+        }
         kt_ui::ws_render_frame(app, ind_arena, drawings, heatmap, canvas, lw, lh, pd);
         kt_gpu::gpu_render(gpu, canvas);
 
@@ -372,6 +399,7 @@ fn main() {
     var out_png: u8[..256] = [];
     var dump_dir: u8[..256] = [];
     var start_sym: u8[..32] = [];
+    var cfg_path: u8[..256] = [];
     var start_loc = kt_i18n::Locale.En;
     var extra_overlay: i64 = 0; // 1=lang_menu, 2=drawing_flyout_text, 3=price_style_menu, 4=context_menu
 
@@ -390,6 +418,9 @@ fn main() {
                 start_sym.clear(); start_sym.append(argv[i + 1]);
                 i += 2;
             } else { i += 1; }
+        } else if a == "--config" && i + 1 < argv.len {
+            cfg_path.clear(); cfg_path.append(argv[i + 1][0..min(argv[i + 1].len, 256)]);
+            i += 2;
         } else if a == "--demo" { live = false; i += 1; }
         else if a == "--screenshot" && i + 2 < argv.len {
             if argv[i + 1] == "workspace_2x2" { shot_preset = 5; }
@@ -403,6 +434,8 @@ fn main() {
             else if argv[i + 1] == "drawing_flyout" { shot_preset = 0; extra_overlay = 2; }
             else if argv[i + 1] == "price_styles_menu" { shot_preset = 0; extra_overlay = 3; }
             else if argv[i + 1] == "context_menu" { shot_preset = 0; extra_overlay = 4; }
+            else if argv[i + 1] == "ind_settings" { shot_preset = 0; extra_overlay = 8; }
+            else if argv[i + 1] == "draw_text_edit" { shot_preset = 4; extra_overlay = 9; }
             out_png.clear(); out_png.append(argv[i + 2]);
             i += 3;
         } else if a == "--dump-matrix" && i + 1 < argv.len {
@@ -449,6 +482,15 @@ fn main() {
             app.overlay = kt_ui::OverlayKind.TimeframeMenu;
         } else if extra_overlay == 7 {
             app.overlay = kt_ui::OverlayKind.ShortcutsModal;
+        } else if extra_overlay == 8 {
+            if app.cell_inds.len > 0 {
+                app.edit_ind_slot = 0;
+                app.overlay = kt_ui::OverlayKind.IndicatorSettings;
+            }
+        } else if extra_overlay == 9 {
+            app.draw_text_buf.clear();
+            app.draw_text_buf.append("Breakout Target $84,500");
+            app.overlay = kt_ui::OverlayKind.DrawingTextEdit;
         }
         if shot_preset == 10 {
             app.settings_tab = if extra_overlay == 5 { kt_ui::SettingsTab.Symbol } else { kt_ui::SettingsTab.Theme };
@@ -467,5 +509,5 @@ fn main() {
         return;
     }
 
-    run_interactive_desktop(live, light, start_sym[..], start_loc);
+    run_interactive_desktop(live, light, start_sym[..], start_loc, cfg_path[..]);
 }

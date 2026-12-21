@@ -563,14 +563,18 @@ fn ws_dispatch_hit(
             var tmp_arena = kt_model::IndicatorArena { .. };
             var inst = kt_model::IndicatorInstance { uid: app.next_ind_uid, overlay: true, visible: true, is_script: true, .. };
             let dslice = app.disp_bars[app.cells[ac].disp_start..(app.cells[ac].disp_start + app.cells[ac].disp_len)];
-            let diag = kt_script::run_pine_script(app.script_editor_buf[..], dslice, inst, tmp_arena);
+            var rep = kt_script::BacktestReport { .. };
+            var ins: kt_script::PineInputSpec[8] = [kt_script::PineInputSpec { .. }; 8];
+            var inc: i64 = 0;
+            let diag = kt_script::run_pine_script_full(app.script_editor_buf[..], dslice, inst, tmp_arena, rep, ins, inc);
             if diag.ok {
                 app.next_ind_uid += 1;
                 app.script_err_msg.clear();
+                app.last_backtest = rep;
                 app.cell_inds.push(CellIndicatorSlot { cell_idx: ac, inst: inst });
                 ws_recompute_cell_indicators(app, ind_arena, ac);
-                app.overlay = OverlayKind.None;
-                ws_toast(app, "Pine Script Added");
+                if !rep.is_strategy { app.overlay = OverlayKind.None; }
+                ws_toast(app, if rep.is_strategy { "Strategy Backtest Ready" } else { "Pine Script Added" });
             } else {
                 app.script_err_msg.clear();
                 app.script_err_msg.append(str("Line ", diag.line_num, ": ", diag.message[..]));
@@ -813,7 +817,73 @@ fn ws_dispatch_hit(
                 app.cells[ci].panes.panes[pi].scale.mode = if is_p { kt_model::ScaleMode.Normal } else { kt_model::ScaleMode.Percent };
             }
         },
+        LegendEditInd => {
+            if hb.arg1 >= 0 && hb.arg1 < app.cell_inds.len {
+                app.edit_ind_slot = hb.arg1;
+                app.overlay = OverlayKind.IndicatorSettings;
+            }
+        },
+        IndParamStep => {
+            let slot = app.edit_ind_slot;
+            if slot >= 0 && slot < app.cell_inds.len {
+                let d = hb.arg1 as f64;
+                if hb.arg0 == 0 {
+                    app.cell_inds[slot].inst.param0 = clamp(app.cell_inds[slot].inst.param0 + d, 1.0, 500.0);
+                } else if hb.arg0 == 1 {
+                    let step = if abs(app.cell_inds[slot].inst.param1) <= 5.0 && app.cell_inds[slot].inst.param1 != 0.0 { 0.5 } else { 1.0 };
+                    app.cell_inds[slot].inst.param1 = clamp(app.cell_inds[slot].inst.param1 + d * step, 0.0, 500.0);
+                } else if hb.arg0 == 2 {
+                    app.cell_inds[slot].inst.param2 = clamp(app.cell_inds[slot].inst.param2 + d, 0.0, 500.0);
+                }
+                ws_recompute_cell_indicators(app, ind_arena, app.cell_inds[slot].cell_idx);
+                app.persist_dirty = true;
+            }
+        },
+        IndColorPick => {
+            let slot = app.edit_ind_slot;
+            if slot >= 0 && slot < app.cell_inds.len {
+                app.cell_inds[slot].inst.color0 = kt_theme::categorical_at(hb.arg0);
+                ws_recompute_cell_indicators(app, ind_arena, app.cell_inds[slot].cell_idx);
+                app.persist_dirty = true;
+            }
+        },
+        DrawingEditText => {
+            if drawings.selected_id > 0 {
+                app.draw_text_buf.clear();
+                for di in 0..drawings.items.len {
+                    if drawings.items[di].id == drawings.selected_id {
+                        app.draw_text_buf.append(drawings.items[di].text[..]);
+                        break;
+                    }
+                }
+                app.overlay = OverlayKind.DrawingTextEdit;
+            }
+        },
+        DrawingTextCommit => {
+            if drawings.selected_id > 0 {
+                kt_draw::store_push_undo(drawings);
+                for di in 0..drawings.items.len {
+                    if drawings.items[di].id == drawings.selected_id {
+                        kt_model::copy_str64(drawings.items[di].text, app.draw_text_buf[..]);
+                        break;
+                    }
+                }
+                app.persist_dirty = true;
+            }
+            app.overlay = OverlayKind.None;
+            ws_toast(app, "Drawing Label Updated");
+        },
+        SelectCustomTf => {
+            let tf = custom_tf_at(hb.arg0);
+            var sym_c: u8[..32] = "";
+            sym_c.append(app.cells[ac].symbol.ticker[..]);
+            ws_load_cell_data(app, ind_arena, ac, sym_c[..], tf, 260);
+            app.overlay = OverlayKind.None;
+            app.persist_dirty = true;
+            ws_toast(app, str("Interval ", tf));
+        },
     }
+    app.persist_dirty = true;
 }
 
 fn ws_add_quick_alert(app: WorkspaceApp&) {
@@ -1305,6 +1375,11 @@ fn ws_on_text_input(app: WorkspaceApp&, cp: u32) {
         if app.script_editor_buf.len < 510 {
             app.script_editor_buf.push(ch);
         }
+        return;
+    }
+    let is_dtxt = match app.overlay { DrawingTextEdit => true, _ => false };
+    if is_dtxt && app.draw_text_buf.len < 63 {
+        app.draw_text_buf.push(ch);
     }
 }
 
@@ -1342,6 +1417,25 @@ fn ws_on_key_down(
             app.script_editor_buf.resize(app.script_editor_buf.len - 1);
         } else if (key == "Return" || key == "Enter") && app.script_editor_buf.len < 510 {
             app.script_editor_buf.push('\n');
+        }
+        return;
+    }
+    let is_dtxt = match app.overlay { DrawingTextEdit => true, _ => false };
+    if is_dtxt {
+        if key == "Backspace" && app.draw_text_buf.len > 0 {
+            app.draw_text_buf.resize(app.draw_text_buf.len - 1);
+        } else if key == "Return" || key == "Enter" {
+            if drawings.selected_id > 0 {
+                kt_draw::store_push_undo(drawings);
+                for di in 0..drawings.items.len {
+                    if drawings.items[di].id == drawings.selected_id {
+                        kt_model::copy_str64(drawings.items[di].text, app.draw_text_buf[..]);
+                        break;
+                    }
+                }
+                app.persist_dirty = true;
+            }
+            app.overlay = OverlayKind.None;
         }
         return;
     }
@@ -1555,9 +1649,31 @@ fn ws_step_frame(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena&, dt_se
             dirty = true;
         }
     }
+    // Automatic left-edge historical scrollback pagination when user pans near start of loaded bars
+    let ac_sb = app.active_cell;
+    if app.drag_mode == 0 && !app.replay.active && app.cells[ac_sb].disp_len > 0 && app.cells[ac_sb].bars_len < 2000 {
+        let vi0, _ = kt_render::visible_bar_range(app.cells[ac_sb].viewport, app.cells[ac_sb].disp_len, app.cells[ac_sb].panes.panes[0].bounds.data_w);
+        if vi0 <= 2 {
+            let added = ws_prepend_older_bars(app, ind_arena, ac_sb, 120);
+            if added > 0 { dirty = true; }
+        }
+    }
     if app.toast_ttl > 0.0 {
         app.toast_ttl = max(0.0, app.toast_ttl - dt_sec);
         dirty = true;
     }
     dirty
+}
+
+// Pump real-time WebSocket stream into active cell when connected
+fn ws_pump_live_stream(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena&, stream: kt_data::WsKlineStream&) -> bool {
+    if !app.live_mode || !stream.connected { return false; }
+    var ws_bar = kt_model::OHLCV { .. };
+    var ws_closed = false;
+    let wrc = kt_data::ws_stream_poll(stream, ws_bar, ws_closed);
+    if wrc == 1 {
+        app.live_poll_accum = 0.0;
+        return ws_apply_live_kline(app, ind_arena, app.active_cell, ws_bar);
+    }
+    false
 }
