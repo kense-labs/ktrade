@@ -1,0 +1,10 @@
+# Build outputs & generated screenshots
+/build/
+
+# K package manager lock guard state
+/.k-state/
+
+# OS & editor artifacts
+.DS_Store
+*.log
+*.tmp

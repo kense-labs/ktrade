@@ -1,0 +1,745 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-accent="neutral">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KTrade — 纯 K 与 KGPUI 原生 GPU 金融图表终端 · Kense</title>
+  <meta name="description" content="KTrade 是由 Kense 使用 100% 纯 K 语言与 KGPUI 原生 GPU 管线打造的金融图表终端，支持万根 K 线 0.14 ms 渲染、78 项指标、79 种画线工具、16 窗格多图协同、实时交易所行情与 8 种语言。">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" type="image/svg+xml" href="./assets/kense-mark-dark.svg">
+  <script>
+    (() => {
+      const root = document.documentElement;
+      const params = new URLSearchParams(location.search);
+      const qTheme = params.get("theme");
+      const qAccent = params.get("accent");
+      let theme, accent;
+      try { theme = localStorage.getItem("theme"); accent = localStorage.getItem("kui-accent"); } catch {}
+      const effTheme = (qTheme === "dark" || qTheme === "light") ? qTheme : theme;
+      const effAccent = qAccent || accent;
+      const dark = effTheme === "dark" || (effTheme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+      root.dataset.theme = dark ? "dark" : "light";
+      root.style.colorScheme = dark ? "dark" : "light";
+      const tc = document.querySelector('meta[name="theme-color"]');
+      if (tc) tc.content = dark ? "#000000" : "#ffffff";
+      if (effAccent && /^#[0-9a-f]{6}$/i.test(effAccent)) {
+        root.style.setProperty("--custom-accent", effAccent);
+        const [r, g, b] = [1, 3, 5].map(i => {
+          const c = parseInt(effAccent.slice(i, i + 2), 16) / 255;
+          return c <= .04045 ? c / 12.92 : Math.pow((c + .055) / 1.055, 2.4);
+        });
+        root.style.setProperty("--custom-ink", .2126 * r + .7152 * g + .0722 * b > .179129 ? "#000000" : "#ffffff");
+      }
+      if (effAccent) root.dataset.accent = effAccent;
+    })();
+  </script>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a class="sr-only" href="#main">Skip to content</a>
+
+  <!-- ── 1. KENSE STICKY TOPBAR ── -->
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <div class="brand-split">
+        <a class="brand-kense" href="https://kense-labs.github.io/" target="_blank" rel="noreferrer" aria-label="Kense">
+          <span class="logo-swap" aria-hidden="true">
+            <img class="light" src="./assets/kense-mark-light.svg" width="22" height="22" alt="">
+            <img class="dark" src="./assets/kense-mark-dark.svg" width="22" height="22" alt="">
+          </span>
+        </a>
+        <a class="brand-product" href="#top">
+          <span>KTrade</span>
+          <span class="brand-tag">Pure K</span>
+        </a>
+      </div>
+
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a class="nav-link" href="#showcase" data-i18n="nav.live">交互演示</a>
+        <a class="nav-link" href="#features" data-i18n="nav.features">核心能力</a>
+        <a class="nav-link" href="#catalog" data-i18n="nav.catalog">指标与画线</a>
+        <a class="nav-link" href="#architecture" data-i18n="nav.arch">架构与性能</a>
+        <a class="nav-link" href="#quickstart" data-i18n="nav.start">快速开始</a>
+      </nav>
+
+      <div class="topbar-actions">
+        <div class="ctrl-group">
+          <!-- Theme Toggle -->
+          <button type="button" class="icon-chip" data-theme-toggle aria-label="Toggle theme" title="Toggle theme">
+            <span class="sun"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg></span>
+            <span class="moon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg></span>
+          </button>
+
+          <!-- 6 Kense Accent Presets + Custom HEX -->
+          <button type="button" class="icon-chip" data-accent-trigger aria-label="Accent color" aria-expanded="false" aria-controls="accent-menu">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18h.9a2.2 2.2 0 0 0 1.6-3.7 1.55 1.55 0 0 1 1.1-2.65h1.5A4 4 0 0 0 21 10.55C20.65 6.25 16.65 3 12 3Z"/><g fill="currentColor" stroke="none"><circle cx="7.6" cy="11" r="1.2"/><circle cx="10.7" cy="7.8" r="1.2"/><circle cx="15.1" cy="8.2" r="1.2"/></g></svg>
+          </button>
+          <div class="popover" id="accent-menu" data-accent-menu role="menu" hidden>
+            <div class="popover-title">Accent · 主题色</div>
+            <button type="button" class="pop-item" data-accent-opt="neutral" role="menuitemradio" aria-checked="true"><span class="pop-item-left"><span class="swatch-dot" style="background:var(--swatch-neutral)"></span>Neutral</span><span>✓</span></button>
+            <button type="button" class="pop-item" data-accent-opt="blue" role="menuitemradio" aria-checked="false"><span class="pop-item-left"><span class="swatch-dot" style="background:var(--swatch-blue)"></span>Blue</span><span></span></button>
+            <button type="button" class="pop-item" data-accent-opt="violet" role="menuitemradio" aria-checked="false"><span class="pop-item-left"><span class="swatch-dot" style="background:var(--swatch-violet)"></span>Violet</span><span></span></button>
+            <button type="button" class="pop-item" data-accent-opt="teal" role="menuitemradio" aria-checked="false"><span class="pop-item-left"><span class="swatch-dot" style="background:var(--swatch-teal)"></span>Teal</span><span></span></button>
+            <button type="button" class="pop-item" data-accent-opt="rose" role="menuitemradio" aria-checked="false"><span class="pop-item-left"><span class="swatch-dot" style="background:var(--swatch-rose)"></span>Rose</span><span></span></button>
+            <button type="button" class="pop-item" data-accent-opt="amber" role="menuitemradio" aria-checked="false"><span class="pop-item-left"><span class="swatch-dot" style="background:var(--swatch-amber)"></span>Amber</span><span></span></button>
+            <div class="pop-divider"></div>
+            <div class="custom-hex-row">
+              <input type="color" value="#4D60FD" data-custom-color aria-label="Custom color">
+              <input type="text" value="#4D60FD" data-custom-hex aria-label="HEX color" placeholder="#4D60FD">
+            </div>
+          </div>
+
+          <!-- Bilingual Site Switcher -->
+          <button type="button" class="icon-chip" data-lang-trigger aria-label="Language" aria-expanded="false" aria-controls="lang-menu">
+            <span data-lang-label>中文</span>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+          <div class="popover" id="lang-menu" data-lang-menu role="menu" hidden style="min-width:136px">
+            <button type="button" class="pop-item" data-site-lang="zh" role="menuitemradio" aria-checked="true"><span>简体中文</span><span>zh</span></button>
+            <button type="button" class="pop-item" data-site-lang="en" role="menuitemradio" aria-checked="false"><span>English</span><span>en</span></button>
+          </div>
+        </div>
+
+        <a class="cta-btn cta-btn--solid" href="#showcase"><span data-i18n="nav.launch">启动体验</span></a>
+        <a class="cta-btn" href="https://github.com/kense-labs/ktrade" target="_blank" rel="noreferrer" aria-label="GitHub">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.2c3.2-.4 6.5-1.6 6.5-7a5.4 5.4 0 0 0-1.5-3.8 5 5 0 0 0-.1-3.8s-1.2-.4-4 1.5a13.4 13.4 0 0 0-7 0C4.3-.2 3.1.2 3.1.2a5 5 0 0 0-.1 3.8A5.4 5.4 0 0 0 1.5 8c0 5.4 3.3 6.6 6.5 7a4.8 4.8 0 0 0-1 3.2v4"/><path d="M9 18c-4.5 1.5-4.5-2.1-6-2.5"/></svg>
+          <span>GitHub</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- ── 2. HERO SECTION ── -->
+    <section class="hero" id="top">
+      <canvas class="hero-canvas" data-hero-canvas aria-hidden="true"></canvas>
+      <div class="shell hero-inner">
+        <a class="release-pill" href="#quickstart">
+          <span class="pulse-dot" aria-hidden="true"></span>
+          <strong>KTrade v0.1</strong>
+          <span data-i18n="hero.release">纯 K + KGPUI 原生金融终端 · Metal / Vulkan / D3D12 · 8 语言</span>
+          <span aria-hidden="true">→</span>
+        </a>
+
+        <h1 class="hero-title">
+          <span data-i18n="hero.h1">一张图表，洞察全维市场</span>
+          <button type="button" class="kt-reel" data-kt-reel aria-label="Cycle KTrade highlights">
+            <span class="kt-reel-slot is-active" data-reel-slot="0">0.14 ms 原生 GPU 渲染</span>
+            <span class="kt-reel-slot" data-reel-slot="1">78 项内置指标与脚本引擎</span>
+            <span class="kt-reel-slot" data-reel-slot="2">16 窗格多图协同工作区</span>
+            <span class="kt-reel-slot" data-reel-slot="3">79 种专业画线与行情回放</span>
+          </button>
+        </h1>
+
+        <p class="hero-lead" data-i18n="hero.lead">由 Kense 以 100% 纯 K 语言与 KGPUI 原生 GPU 管线打造的金融图表终端。告别 Electron 与浏览器卡顿，原生驱动 10,000 根 K 线 0.14 ms 渲染、78 项指标、79 种画线工具、多图协同与实时交易所行情。</p>
+
+        <div class="hero-cta-row">
+          <a class="btn-lg btn-lg--primary" href="#showcase">
+            <span data-i18n="hero.cta.live">在线交互试玩</span>
+            <span aria-hidden="true">↓</span>
+          </a>
+          <a class="btn-lg" href="#quickstart">
+            <span data-i18n="hero.cta.start">本地运行与 CLI</span>
+          </a>
+          <a class="btn-lg" href="https://github.com/kense-labs/ktrade" target="_blank" rel="noreferrer">
+            <span data-i18n="hero.cta.gh">GitHub 仓库 ↗</span>
+          </a>
+        </div>
+
+        <button type="button" class="cmd-dock" data-hero-dock data-copy-text="k task dev -- --lang zh" aria-label="Copy launch command">
+          <span class="cmd-dock-tag">CLI</span>
+          <code>k task dev -- --lang zh</code>
+          <span class="cmd-dock-copy" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+          </span>
+        </button>
+      </div>
+    </section>
+
+    <!-- ── 3. SHOWCASE STAGE: LIVE TERMINAL + UNRETOUCHED NATIVE GPU CAPTURES + SPLIT SLIDER ── -->
+    <section class="showcase-section" id="showcase">
+      <div class="shell">
+        <div class="showcase-tabs" role="tablist" aria-label="KTrade showcase views">
+          <button type="button" class="shot-tab is-active" role="tab" aria-selected="true" data-shot-tab="live">
+            <span class="live-badge" aria-hidden="true"></span>
+            <span data-i18n="tab.live">在线实时交互终端</span>
+          </button>
+          <button type="button" class="shot-tab" role="tab" aria-selected="false" data-shot-tab="split" data-i18n="tab.split">深浅主题对比</button>
+          <button type="button" class="shot-tab" role="tab" aria-selected="false" data-shot-tab="grid" data-i18n="tab.grid">2×2 多图工作区</button>
+          <button type="button" class="shot-tab" role="tab" aria-selected="false" data-shot-tab="vpvr" data-i18n="tab.vpvr">指标与 VPVR 分布</button>
+          <button type="button" class="shot-tab" role="tab" aria-selected="false" data-shot-tab="draw" data-i18n="tab.draw">专业画线与 SMC</button>
+          <button type="button" class="shot-tab" role="tab" aria-selected="false" data-shot-tab="heat" data-i18n="tab.heat">流动性热力图</button>
+          <button type="button" class="shot-tab" role="tab" aria-selected="false" data-shot-tab="zh" data-i18n="tab.zh">中文界面实景</button>
+        </div>
+
+        <div class="bezel-wrap">
+          <div class="bezel-stage">
+            <!-- Panel 1: Live Interactive KTrade Canvas Terminal -->
+            <div class="shot-panel" data-shot-panel="live">
+              <div class="kt-term" data-kt-terminal data-chart-theme="dark">
+                <div class="kt-term-bar">
+                  <div class="kt-term-group">
+                    <select class="kt-tselect" data-kt-symbol aria-label="Symbol">
+                      <option value="BTCUSDT">BTCUSDT · BINANCE</option>
+                      <option value="ETHUSDT">ETHUSDT · BINANCE</option>
+                      <option value="SOLUSDT">SOLUSDT · BINANCE</option>
+                      <option value="BNBUSDT">BNBUSDT · BINANCE</option>
+                      <option value="HYPEUSDT.P">HYPEUSDT.P · PERP</option>
+                      <option value="NVDA">NVDA · NASDAQ</option>
+                    </select>
+                    <select class="kt-tselect" data-kt-style aria-label="Price style">
+                      <option value="candles">K线图</option>
+                      <option value="hollow">空心K线</option>
+                      <option value="ha">平均K线</option>
+                      <option value="area">面积图</option>
+                      <option value="baseline">基准线</option>
+                      <option value="line">折线图</option>
+                    </select>
+                    <span class="kt-term-sep"></span>
+                    <button type="button" class="kt-tbtn is-on" data-kt-toggle="bb">BB</button>
+                    <button type="button" class="kt-tbtn" data-kt-toggle="ema">EMA 9/21</button>
+                    <button type="button" class="kt-tbtn" data-kt-toggle="vpvr"><span data-kt-lbl="vpvr">成交量分布</span></button>
+                    <button type="button" class="kt-tbtn" data-kt-toggle="heatmap"><span data-kt-lbl="heatmap">热力图</span></button>
+                    <span class="kt-term-sep"></span>
+                    <button type="button" class="kt-tbtn" data-kt-toggle="draw"><span data-kt-lbl="draw">趋势线</span></button>
+                    <button type="button" class="kt-tbtn" data-kt-action="clear"><span data-kt-lbl="clear">清除</span></button>
+                  </div>
+                  <div class="kt-term-group">
+                    <button type="button" class="kt-tbtn" data-kt-toggle="replay"><span data-kt-lbl="replay">回放</span></button>
+                    <button type="button" class="kt-tbtn" data-kt-toggle="layout">1×1</button>
+                    <select class="kt-tselect" data-kt-locale aria-label="Chart language">
+                      <option value="zh-Hans">简体中文</option>
+                      <option value="en">English</option>
+                      <option value="zh-Hant">繁體中文</option>
+                      <option value="ja">日本語</option>
+                      <option value="ko">한국어</option>
+                      <option value="es">Español</option>
+                      <option value="fr">Français</option>
+                      <option value="de">Deutsch</option>
+                    </select>
+                    <button type="button" class="kt-tbtn" data-kt-toggle="theme" aria-label="Chart theme">☾</button>
+                  </div>
+                </div>
+
+                <div class="kt-canvas-box">
+                  <canvas data-kt-canvas></canvas>
+                  <div class="kt-replay-pill" data-kt-replay-bar hidden>
+                    <strong style="color:#4D60FD;font-family:var(--mono);font-size:11px">REPLAY</strong>
+                    <button type="button" class="kt-tbtn" data-kt-replay-back>◀</button>
+                    <button type="button" class="kt-tbtn is-on" data-kt-replay-play>▶</button>
+                    <button type="button" class="kt-tbtn" data-kt-replay-step>▶|</button>
+                    <span class="tabular" data-kt-replay-progress style="font-family:var(--mono);font-size:11px">175 / 260</span>
+                    <button type="button" class="kt-tbtn" data-kt-replay-exit>✕</button>
+                  </div>
+                </div>
+
+                <div class="kt-term-footer">
+                  <span data-i18n="term.hint">滚轮缩放 · 拖拽平移 · 悬停十字线读取 OHLC · 点击「趋势线」可在图上两点画线</span>
+                  <div class="kt-kbd-row">
+                    <span class="kt-kbd-chip"><b data-i18n="kbd.k1">滚轮</b><span data-i18n="kbd.zoom">缩放</span></span>
+                    <span class="kt-kbd-chip"><b data-i18n="kbd.k2">拖拽</b><span data-i18n="kbd.pan">平移</span></span>
+                    <span class="kt-kbd-chip"><b>2×2</b><span data-i18n="kbd.grid">多图</span></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Panel 2: Interactive Dark / Light Split Slider (Unretouched Metal Captures) -->
+            <div class="shot-panel" data-shot-panel="split" hidden>
+              <div class="split-wrap" data-split-compare>
+                <img src="./assets/screenshots/02_default_light.png" alt="KTrade Light Mode Native Metal GPU Capture" loading="lazy">
+                <div class="split-top" data-split-top>
+                  <img src="./assets/screenshots/01_default_dark.png" alt="KTrade Dark Mode Native Metal GPU Capture" loading="lazy">
+                </div>
+                <span class="split-tag split-tag--l">DARK · #151619</span>
+                <span class="split-tag split-tag--r">LIGHT · #FFFFFF</span>
+                <div class="split-handle" data-split-handle>
+                  <div class="split-knob">⇆</div>
+                </div>
+              </div>
+              <div class="shot-caption">
+                <div>
+                  <strong data-i18n="split.cap.t">原生深色 (#151619) 与纯白浅色 (#FFFFFF) 像素级对照</strong>
+                  <p data-i18n="split.cap.d">左右拖动滑块对比 KTrade 原生 Metal GPU 渲染的深浅双主题界面与底栏 Kense 标识。</p>
+                </div>
+                <span class="brand-tag">1440×900 · Native Metal GPU</span>
+              </div>
+            </div>
+
+            <!-- Panel 3: 2x2 Workspace -->
+            <div class="shot-panel" data-shot-panel="grid" hidden>
+              <div class="shot-media">
+                <img src="./assets/screenshots/06_workspace_2x2.png" alt="KTrade 2x2 Multi-Chart Workspace Capture" loading="lazy">
+              </div>
+              <div class="shot-caption">
+                <div>
+                  <strong data-i18n="grid.cap.t">1×1 至 4×4（16 窗格）多图协同工作区</strong>
+                  <p data-i18n="grid.cap.d">支持十字线、品种、周期与缩放范围四维同步，可拖拽网格分割线与窗格高度。</p>
+                </div>
+                <span class="brand-tag">BTC · BNB · ETH · HYPE.P</span>
+              </div>
+            </div>
+
+            <!-- Panel 4: Indicators & VPVR -->
+            <div class="shot-panel" data-shot-panel="vpvr" hidden>
+              <div class="shot-media">
+                <img src="./assets/screenshots/04_indicators_vpvr.png" alt="KTrade Indicators and VPVR Capture" loading="lazy">
+              </div>
+              <div class="shot-caption">
+                <div>
+                  <strong data-i18n="vpvr.cap.t">78 项内置指标 + 右侧 VPVR 成交量分布与 POC 控制点</strong>
+                  <p data-i18n="vpvr.cap.d">实时计算布林带、一目均衡表、RSI、MACD 及可见区间 70% 价值区。</p>
+                </div>
+                <span class="brand-tag">Ichimoku · VPVR · RSI · MACD</span>
+              </div>
+            </div>
+
+            <!-- Panel 5: Drawings -->
+            <div class="shot-panel" data-shot-panel="draw" hidden>
+              <div class="shot-media">
+                <img src="./assets/screenshots/05_drawings_showcase.png" alt="KTrade Drawings & Price Action Capture" loading="lazy">
+              </div>
+              <div class="shot-caption">
+                <div>
+                  <strong data-i18n="draw.cap.t">79 种绘图工具 · OHLC 弱/强磁吸与智能价格行为标注</strong>
+                  <p data-i18n="draw.cap.d">涵盖趋势线、斐波那契回撤、谐波形态、Order Block、FVG 与多空盈亏比仓位框。</p>
+                </div>
+                <span class="brand-tag">Order Block · Fib · R:R Position</span>
+              </div>
+            </div>
+
+            <!-- Panel 6: Heatmap -->
+            <div class="shot-panel" data-shot-panel="heat" hidden>
+              <div class="shot-media">
+                <img src="./assets/screenshots/08_heatmap_overlay.png" alt="KTrade Liquidity Heatmap Capture" loading="lazy">
+              </div>
+              <div class="shot-caption">
+                <div>
+                  <strong data-i18n="heat.cap.t">GPU 纹理化流动性热力图叠加</strong>
+                  <p data-i18n="heat.cap.d">基于成交密集区与关键流动性层级实时光栅化 RGBA8 纹理，零额外 CPU 开销。</p>
+                </div>
+                <span class="brand-tag">RGBA8 Texture · 4 Color Ramps</span>
+              </div>
+            </div>
+
+            <!-- Panel 7: 8-Language Chinese UI -->
+            <div class="shot-panel" data-shot-panel="zh" hidden>
+              <div class="shot-media">
+                <img src="./assets/screenshots/zh_lang_menu.png" alt="KTrade Simplified Chinese UI & Language Menu Capture" loading="lazy">
+              </div>
+              <div class="shot-caption">
+                <div>
+                  <strong data-i18n="zh.cap.t">8 语言单图集原生渲染（简体中文 / 繁體 / 日本語 / 한국어 / ES / FR / DE）</strong>
+                  <p data-i18n="zh.cap.d">中英文混排共享单张 GPU 字体图集并自动基线对齐，切换语言即时生效。</p>
+                </div>
+                <span class="brand-tag">Single-Atlas UTF-8 + CJK</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 4. VERIFIED METRICS STRIP ── -->
+    <section class="spec-strip">
+      <div class="shell">
+        <div class="spec-grid">
+          <div class="spec-cell">
+            <div class="spec-val tabular">0.138 ms</div>
+            <div class="spec-lbl" data-i18n="spec.1">10,000 根 K 线单帧耗时</div>
+          </div>
+          <div class="spec-cell">
+            <div class="spec-val tabular">0.173 ms</div>
+            <div class="spec-lbl" data-i18n="spec.2">4×4 十六窗格全量渲染</div>
+          </div>
+          <div class="spec-cell">
+            <div class="spec-val tabular">78 + Pine</div>
+            <div class="spec-lbl" data-i18n="spec.3">内置指标 + 纯 K 脚本引擎</div>
+          </div>
+          <div class="spec-cell">
+            <div class="spec-val tabular" data-i18n="spec.v4">79 工具</div>
+            <div class="spec-lbl" data-i18n="spec.4">专业绘图与 SMC 工具</div>
+          </div>
+          <div class="spec-cell">
+            <div class="spec-val tabular" data-i18n="spec.v5">8 语言</div>
+            <div class="spec-lbl" data-i18n="spec.5">内置多语言单图集渲染</div>
+          </div>
+          <div class="spec-cell">
+            <div class="spec-val tabular">100% K</div>
+            <div class="spec-lbl" data-i18n="spec.6">纯 K 源码 · 零 Electron</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 5. CORE CAPABILITIES ── -->
+    <section class="section" id="features">
+      <div class="shell">
+        <div class="sec-head reveal">
+          <div class="sec-kicker" data-i18n="feat.kicker">CORE CAPABILITIES</div>
+          <h2 class="sec-title" data-i18n="feat.title">面向交易员与系统工程师的原生图形精度</h2>
+          <p class="sec-desc" data-i18n="feat.desc">每一根影线、每一条指标曲线、每一个多窗格分割线都在原生 Metal / Vulkan / D3D12 管线中以解析抗锯齿渲染。</p>
+        </div>
+
+        <div class="pillar-grid">
+          <article class="pillar-card reveal">
+            <div class="pillar-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M8 4v16M16 7v12"/><rect x="6" y="8" width="4" height="7" rx="1"/><rect x="14" y="10" width="4" height="6" rx="1"/></svg></div>
+            <h3 data-i18n="p1.t">10 种价格样式与 4 种坐标尺度</h3>
+            <p data-i18n="p1.d">完整支持 K 线、空心 K 线、美国线、折线、标记线、阶梯线、面积图、基准线、柱状图与平均 K 线（Heikin-Ashi），并支持线性、对数、百分比与基准 100 坐标。</p>
+            <div class="pillar-meta">Candles · Heikin-Ashi · Log · %</div>
+          </article>
+
+          <article class="pillar-card reveal">
+            <div class="pillar-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg></div>
+            <h3 data-i18n="p2.t">1×1 至 4×4 多图协同工作区</h3>
+            <p data-i18n="p2.d">单窗口最多容纳 16 个独立图表单元，支持拖拽调整行列权重与副图比例，十字线、品种、周期与时间区间可按需独立同步。</p>
+            <div class="pillar-meta">Up to 16 Cells · 4-Way Sync</div>
+          </article>
+
+          <article class="pillar-card reveal">
+            <div class="pillar-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg></div>
+            <h3 data-i18n="p3.t">三层 LOD 亚毫秒级 GPU 引擎</h3>
+            <p data-i18n="p3.d">5 套编译期 GLSL 450 着色器（SDF 圆角、高斯阴影、解析 AA 三角网格、单图集字形、柔光）配合三层细节缩放，万根 K 线全览仅需 0.215 ms。</p>
+            <div class="pillar-meta">5 GLSL 450 Shaders · Metal / Vulkan / D3D12</div>
+          </article>
+
+          <article class="pillar-card reveal">
+            <div class="pillar-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><polygon points="11 19 2 12 11 5 11 19"/><polygon points="22 19 13 12 22 5 22 19"/></svg></div>
+            <h3 data-i18n="p4.t">零泄露 K 线回放与流动性热力图</h3>
+            <p data-i18n="p4.d">随时切入历史任意位置逐根回放行情，指标严格按回放切片重算杜绝未来函数；内置四套热力图色带实时呈现流动性分布。</p>
+            <div class="pillar-meta">Bar-by-Bar Replay · RGBA8 Heatmap</div>
+          </article>
+
+          <article class="pillar-card reveal">
+            <div class="pillar-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></div>
+            <h3 data-i18n="p5.t">多交易所实时行情与离线确定性数据</h3>
+            <p data-i18n="p5.d">基于纯 K 原生 HTTPS/TLS 客户端直连 Binance Spot/US/永续合约（.P）、Coinbase 与 Hyperliquid，同时内置多品种确定性离线数据用于演示与回归测试。</p>
+            <div class="pillar-meta">Binance · Coinbase · Hyperliquid</div>
+          </article>
+
+          <article class="pillar-card reveal">
+            <div class="pillar-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="m5 8 6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6"/></svg></div>
+            <h3 data-i18n="p6.t">8 种语言原生排版与命令行切换</h3>
+            <p data-i18n="p6.d">支持英文、简体中文、繁体中文、日语、韩语、西语、法语、德语，支持顶栏菜单、设置面板及 --lang 参数无缝切换。</p>
+            <div class="pillar-meta">UTF-8 · Latin-1 · System CJK Atlas</div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 6. INTERACTIVE 78 INDICATORS & 79 DRAWINGS EXPLORER ── -->
+    <section class="section section--alt" id="catalog">
+      <div class="shell">
+        <div class="sec-head reveal">
+          <div class="sec-kicker" data-i18n="cat.kicker">INDICATORS & DRAWINGS</div>
+          <h2 class="sec-title" data-i18n="cat.title">78 项经典技术指标 · 79 种专业绘图工具</h2>
+          <p class="sec-desc" data-i18n="cat.desc">全部内置在纯 K 核心引擎中，无需插件即可零延迟加载；以下目录与 KTrade 客户端 1:1 实时同步。</p>
+        </div>
+
+        <div class="explorer-shell reveal">
+          <div class="explorer-bar">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+              <button type="button" class="cat-pill is-active" data-cat-mode="indicators" data-i18n="cat.tab.ind">78 项技术指标</button>
+              <button type="button" class="cat-pill" data-cat-mode="drawings" data-i18n="cat.tab.draw">79 种绘图工具</button>
+            </div>
+            <input type="search" class="explorer-search" data-cat-search data-i18n-ph="cat.search" placeholder="搜索指标或绘图工具（如 EMA, RSI, Fib, Order Block...）" aria-label="Search catalog">
+          </div>
+          <div class="explorer-bar" style="padding:10px 18px;background:var(--surface)">
+            <div class="cat-pills" data-cat-pills></div>
+          </div>
+          <div class="catalog-grid" data-cat-grid></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 7. PURE-K PINE-SUBSET SCRIPTING & 8-LANGUAGE CORE ── -->
+    <section class="section">
+      <div class="shell">
+        <div class="sec-head reveal">
+          <div class="sec-kicker" data-i18n="pine.kicker">SCRIPTING & GLOBALIZATION</div>
+          <h2 class="sec-title" data-i18n="pine.title">内置纯 K 脚本引擎与 8 语言全球化支持</h2>
+          <p class="sec-desc" data-i18n="pine.desc">直接编写 Pine 子集脚本定义自定义指标，提供行号级诊断与回滚保护；右侧可实时预览 8 种语言词条映射。</p>
+        </div>
+
+        <div class="split-two reveal">
+          <div class="code-panel">
+            <div class="code-head">
+              <div class="code-tabs">
+                <button type="button" class="code-tab is-active" data-pine-tab="ema_cross">双均线金叉策略</button>
+                <button type="button" class="code-tab" data-pine-tab="bb_break">布林带通道突破</button>
+                <button type="button" class="code-tab" data-pine-tab="rsi_pane">RSI 超买超卖副图</button>
+              </div>
+              <span class="brand-tag">src/core/scripting/engine.k</span>
+            </div>
+            <pre class="code-body" data-pine-code></pre>
+          </div>
+
+          <div class="info-card">
+            <div>
+              <h3 style="margin:0 0 6px;font-size:17px" data-i18n="lang.title">8 语言实时词条预览</h3>
+              <p style="margin:0;font-size:13.5px;color:var(--text-secondary)" data-i18n="lang.desc">点击下方任意语言，即时查看 KTrade 内置多语言引擎的真实翻译映射与单图集字体支持：</p>
+            </div>
+            <div class="locale-grid" data-locale-grid></div>
+            <div class="locale-preview-box" data-locale-preview></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 8. KENSE TECHNICAL ARCHITECTURE DIAGRAM & GPU BENCHMARKS ── -->
+    <section class="section section--alt" id="architecture">
+      <div class="shell">
+        <div class="sec-head reveal">
+          <div class="sec-kicker" data-i18n="arch.kicker">ARCHITECTURE & BENCHMARKS</div>
+          <h2 class="sec-title" data-i18n="arch.title">Kense 分层系统架构与实测 GPU 性能</h2>
+          <p class="sec-desc" data-i18n="arch.desc">从实时行情接入、纯 K 领域计算核心到 5 套原生 GLSL 450 GPU 管线，零垃圾回收停顿、零第三方运行时依赖。</p>
+        </div>
+
+        <!-- Official Kense Diagram Style SVG (matching kense/docs/diagram-style.md) -->
+        <div class="arch-card reveal">
+          <svg class="arch-svg" viewBox="0 0 1080 390" role="img" aria-label="KTrade Pure-K Layered Architecture Diagram" xmlns="http://www.w3.org/2000/svg">
+            <title>KTrade Pure-K System Architecture</title>
+            <desc>Layered architecture from Market Data Feeds through Pure-K Core Engines to 5 GLSL 450 GPU Shaders and KGPUI Native Desktop Shell.</desc>
+            <defs>
+              <marker id="kt-arrow-ink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+                <path d="M2 1 L8 5 L2 9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </marker>
+              <marker id="kt-arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+                <path d="M2 1 L8 5 L2 9" fill="none" stroke="#4D60FD" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </marker>
+            </defs>
+
+            <!-- Header Skeleton Block -->
+            <rect x="20" y="16" width="1040" height="44" rx="8" fill="#141413" stroke="var(--kense-paper-line)" stroke-width="1"/>
+            <text x="38" y="43" fill="#FDFCF9" font-family="Menlo, 'Fira Code', monospace" font-size="14" font-weight="700">KTrade · 100% Pure-K Native GPU Financial Terminal</text>
+            <text x="1042" y="43" fill="#9CA3AF" font-family="Menlo, 'Fira Code', monospace" font-size="11" text-anchor="end">klang &gt;= 0.8.3 · Zero vendor/ · Zero Electron</text>
+
+            <!-- Layer 1: Data Feeds -->
+            <rect x="20" y="84" width="210" height="218" rx="8" fill="none" stroke="currentColor" stroke-opacity="0.35" stroke-dasharray="3 5" stroke-width="1"/>
+            <text x="34" y="106" fill="#7A756C" font-family="Menlo, monospace" font-size="10.5" font-weight="600">01 · DATA PROVIDERS</text>
+
+            <rect x="34" y="120" width="182" height="50" rx="6" fill="var(--kense-paper-card)" stroke="currentColor" stroke-width="1.2"/>
+            <text x="46" y="142" fill="currentColor" font-family="Menlo, monospace" font-size="12" font-weight="700">Live Exchange TLS</text>
+            <text x="46" y="159" fill="#7A756C" font-family="Menlo, monospace" font-size="10.5">Binance · Coinbase · HL</text>
+
+            <rect x="34" y="182" width="182" height="48" rx="6" fill="var(--kense-paper-card)" stroke="currentColor" stroke-width="1.2"/>
+            <text x="46" y="203" fill="currentColor" font-family="Menlo, monospace" font-size="12" font-weight="700">BarStore &amp; Fixtures</text>
+            <text x="46" y="220" fill="#7A756C" font-family="Menlo, monospace" font-size="10.5">Sort · Dedupe · Offline</text>
+
+            <rect x="34" y="242" width="182" height="46" rx="6" fill="var(--kense-paper-card)" stroke="#4D60FD" stroke-dasharray="5 4" stroke-width="1.2"/>
+            <text x="46" y="262" fill="currentColor" font-family="Menlo, monospace" font-size="11.5" font-weight="700">Replay Slice Gate</text>
+            <text x="46" y="278" fill="#4D60FD" font-family="Menlo, monospace" font-size="10.5">Zero Future Leakage</text>
+
+            <!-- Arrow 1 -> 2 -->
+            <line x1="230" y1="193" x2="262" y2="193" stroke="currentColor" stroke-width="1.2" marker-end="url(#kt-arrow-ink)"/>
+
+            <!-- Layer 2: Pure-K Core Engines -->
+            <rect x="266" y="84" width="268" height="218" rx="8" fill="none" stroke="currentColor" stroke-opacity="0.35" stroke-dasharray="3 5" stroke-width="1"/>
+            <text x="280" y="106" fill="#7A756C" font-family="Menlo, monospace" font-size="10.5" font-weight="600">02 · PURE-K CORE ENGINES</text>
+
+            <rect x="280" y="120" width="240" height="48" rx="6" fill="var(--kense-paper-card)" stroke="currentColor" stroke-width="1.2"/>
+            <text x="292" y="141" fill="currentColor" font-family="Menlo, monospace" font-size="12" font-weight="700">78 Indicators + VPVR</text>
+            <text x="292" y="158" fill="#7A756C" font-family="Menlo, monospace" font-size="10.5">Flat IndicatorArena · 10 Styles</text>
+
+            <rect x="280" y="180" width="240" height="48" rx="6" fill="var(--kense-paper-card)" stroke="#4D60FD" stroke-width="1.2"/>
+            <text x="292" y="201" fill="currentColor" font-family="Menlo, monospace" font-size="12" font-weight="700">Pine-Subset Evaluator</text>
+            <text x="292" y="218" fill="#4D60FD" font-family="Menlo, monospace" font-size="10.5">AST · Line Diags · Rollback</text>
+
+            <rect x="280" y="240" width="240" height="48" rx="6" fill="var(--kense-paper-card)" stroke="currentColor" stroke-width="1.2"/>
+            <text x="292" y="261" fill="currentColor" font-family="Menlo, monospace" font-size="12" font-weight="700">79 Drawings &amp; Heatmap</text>
+            <text x="292" y="278" fill="#7A756C" font-family="Menlo, monospace" font-size="10.5">OHLC Magnet · Undo · RGBA8</text>
+
+            <!-- Arrow 2 -> 3 -->
+            <line x1="534" y1="193" x2="566" y2="193" stroke="currentColor" stroke-width="1.2" marker-end="url(#kt-arrow-ink)"/>
+
+            <!-- Layer 3: GPU Renderer & Scene Graph -->
+            <rect x="570" y="84" width="252" height="218" rx="8" fill="none" stroke="currentColor" stroke-opacity="0.35" stroke-dasharray="3 5" stroke-width="1"/>
+            <text x="584" y="106" fill="#7A756C" font-family="Menlo, monospace" font-size="10.5" font-weight="600">03 · NATIVE GPU PIPELINE</text>
+
+            <rect x="584" y="120" width="224" height="50" rx="6" fill="#4D60FD"/>
+            <text x="596" y="142" fill="#FFFFFF" font-family="Menlo, monospace" font-size="12" font-weight="700">3-Tier Candle/Line LOD</text>
+            <text x="596" y="159" fill="#E9ECFF" font-family="Menlo, monospace" font-size="10.5">0.138 ms · 10,000 Bars</text>
+
+            <rect x="584" y="182" width="224" height="48" rx="6" fill="var(--kense-paper-card)" stroke="currentColor" stroke-width="1.2"/>
+            <text x="596" y="203" fill="currentColor" font-family="Menlo, monospace" font-size="12" font-weight="700">5 GLSL 450 Shaders</text>
+            <text x="596" y="220" fill="#7A756C" font-family="Menlo, monospace" font-size="10.5">SDF · Shadow · AA · Glyph</text>
+
+            <rect x="584" y="242" width="224" height="46" rx="6" fill="var(--kense-paper-card)" stroke="#4D60FD" stroke-dasharray="5 4" stroke-width="1.2"/>
+            <text x="596" y="262" fill="currentColor" font-family="Menlo, monospace" font-size="11.5" font-weight="700">Single-Atlas UTF-8/CJK</text>
+            <text x="596" y="278" fill="#4D60FD" font-family="Menlo, monospace" font-size="10.5">Inter + CJK · 8 Locales</text>
+
+            <!-- Arrow 3 -> 4 -->
+            <line x1="822" y1="193" x2="854" y2="193" stroke="currentColor" stroke-width="1.2" marker-end="url(#kt-arrow-ink)"/>
+
+            <!-- Layer 4: KGPUI Shell -->
+            <rect x="858" y="84" width="202" height="218" rx="8" fill="#141413" stroke="var(--kense-paper-line)" stroke-width="1"/>
+            <text x="872" y="108" fill="#9CA3AF" font-family="Menlo, monospace" font-size="10.5" font-weight="600">04 · KGPUI SHELL</text>
+            <text x="872" y="138" fill="#FDFCF9" font-family="Menlo, monospace" font-size="12.5" font-weight="700">1×1 .. 4×4 Grid</text>
+            <text x="872" y="158" fill="#9CA3AF" font-family="Menlo, monospace" font-size="10.5">16 Synced Cells</text>
+            <line x1="872" y1="176" x2="1044" y2="176" stroke="#2D3038" stroke-width="1"/>
+            <text x="872" y="198" fill="#FDFCF9" font-family="Menlo, monospace" font-size="12" font-weight="700">Metal / Vulkan</text>
+            <text x="872" y="216" fill="#9CA3AF" font-family="Menlo, monospace" font-size="10.5">D3D12 · Headless PNG</text>
+            <line x1="872" y1="234" x2="1044" y2="234" stroke="#2D3038" stroke-width="1"/>
+            <text x="872" y="256" fill="#FDFCF9" font-family="Menlo, monospace" font-size="12" font-weight="700">60–120 FPS</text>
+            <text x="872" y="274" fill="#4D60FD" font-family="Menlo, monospace" font-size="10.5">Zero Per-Frame Alloc</text>
+
+            <!-- Bottom Invariant Governance Strip (Ink Dashed 4 4) -->
+            <rect x="20" y="324" width="1040" height="48" rx="6" fill="var(--kense-paper-card)" stroke="currentColor" stroke-dasharray="4 4" stroke-width="1.2"/>
+            <text x="38" y="352" fill="currentColor" font-family="Menlo, monospace" font-size="11.5" font-weight="700">VERIFICATION GATES:</text>
+            <text x="190" y="352" fill="#7A756C" font-family="Menlo, monospace" font-size="11">k audit · k check --locked (0 warnings) · 6/6 Pure-K Test Suites · 19 Headless E2E Workflows · 12-Scene Pixel Parity</text>
+          </svg>
+        </div>
+
+        <div class="bench-grid reveal">
+          <div class="bench-card">
+            <div class="bench-top">
+              <span class="bench-num tabular">0.138 ms</span>
+              <span class="bench-fps tabular">~7,246 FPS</span>
+            </div>
+            <div class="bench-title" data-i18n="b1.t">1×1 工作区 · 10,000 根 K 线（500 可见 + BB + Elder Ray + VPVR）</div>
+            <div class="bench-track"><div class="bench-fill" style="width:1.65%"></div></div>
+            <div class="bench-sub">0.83% of 16.67 ms (60Hz) · 1.66% of 8.33 ms (120Hz)</div>
+          </div>
+
+          <div class="bench-card">
+            <div class="bench-top">
+              <span class="bench-num tabular">0.215 ms</span>
+              <span class="bench-fps tabular">~4,651 FPS</span>
+            </div>
+            <div class="bench-title" data-i18n="b2.t">极限全览 · 全部 10,000 根 K 线同屏可见（三层 LOD 加速）</div>
+            <div class="bench-track"><div class="bench-fill" style="width:2.58%"></div></div>
+            <div class="bench-sub">1.29% of 16.67 ms (60Hz) · 2.58% of 8.33 ms (120Hz)</div>
+          </div>
+
+          <div class="bench-card">
+            <div class="bench-top">
+              <span class="bench-num tabular">0.173 ms</span>
+              <span class="bench-fps tabular">~5,780 FPS</span>
+            </div>
+            <div class="bench-title" data-i18n="b3.t">4×4 十六窗格多图协同工作区（16 个独立图表同步渲染）</div>
+            <div class="bench-track"><div class="bench-fill" style="width:2.08%"></div></div>
+            <div class="bench-sub">1.04% of 16.67 ms (60Hz) · 2.08% of 8.33 ms (120Hz)</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 9. QUICK START & CLI ── -->
+    <section class="section" id="quickstart">
+      <div class="shell">
+        <div class="sec-head reveal">
+          <div class="sec-kicker" data-i18n="qs.kicker">QUICK START</div>
+          <h2 class="sec-title" data-i18n="qs.title">一条命令在本地启动原生 KTrade</h2>
+          <p class="sec-desc" data-i18n="qs.desc">基于 K 语言工具链（klang >= 0.8.3）与声明式 k.kcl 依赖管理，数秒编译为原生 Metal / Vulkan / D3D12 可执行程序。</p>
+        </div>
+
+        <div class="qs-grid reveal">
+          <div class="qs-card">
+            <h3 data-i18n="qs.1.t">启动原生演示模式（推荐）</h3>
+            <p data-i18n="qs.1.d">零外部网络依赖，立即体验多图、指标、画线、热力图与 8 语言切换。</p>
+            <div class="qs-cmd">
+              <code>k task dev</code>
+              <button type="button" class="qs-copy" data-copy-text="k task dev">Copy</button>
+            </div>
+          </div>
+
+          <div class="qs-card">
+            <h3 data-i18n="qs.2.t">以简体中文或浅色主题启动</h3>
+            <p data-i18n="qs.2.d">通过 CLI 参数直接指定初始语言（zh / zh-TW / ja / ko / es / fr / de / en）与主题。</p>
+            <div class="qs-cmd">
+              <code>k task dev -- --lang zh --light</code>
+              <button type="button" class="qs-copy" data-copy-text="k task dev -- --lang zh --light">Copy</button>
+            </div>
+          </div>
+
+          <div class="qs-card">
+            <h3 data-i18n="qs.3.t">直连真实交易所实时行情</h3>
+            <p data-i18n="qs.3.d">实时拉取 Binance / Coinbase / Hyperliquid K 线与动态倒计时。</p>
+            <div class="qs-cmd">
+              <code>k task live -- BTCUSDT</code>
+              <button type="button" class="qs-copy" data-copy-text="k task live -- BTCUSDT">Copy</button>
+            </div>
+          </div>
+
+          <div class="qs-card">
+            <h3 data-i18n="qs.4.t">运行全部测试、压测与本地官网</h3>
+            <p data-i18n="qs.4.d">6 套全量单元测试与 E2E 交互验证、万根 K 线 GPU 压测，以及纯 K 官网本地服务。</p>
+            <div class="qs-cmd">
+              <code>make test && make bench && k task site</code>
+              <button type="button" class="qs-copy" data-copy-text="make test && make bench && k task site">Copy</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ── 10. OFFICIAL KENSE FOOTER ── -->
+  <footer class="footer-shell">
+    <div class="shell">
+      <div class="footer-card">
+        <div class="footer-grid">
+          <div>
+            <a class="footer-lockup" href="#top">
+              <span class="logo-swap" aria-hidden="true">
+                <img class="light" src="./assets/kense-mark-light.svg" width="22" height="22" alt="">
+                <img class="dark" src="./assets/kense-mark-dark.svg" width="22" height="22" alt="">
+              </span>
+              <span>KTrade</span>
+            </a>
+            <p class="footer-tagline" data-i18n="foot.tag">基于纯 K 语言与 KGPUI 原生 GPU 引擎打造的金融图表终端，隶属 Kense OS 系统软件生态。</p>
+          </div>
+
+          <div class="footer-col">
+            <h4 data-i18n="foot.col1">KTrade</h4>
+            <ul>
+              <li><a href="#showcase" data-i18n="nav.live">交互演示</a></li>
+              <li><a href="#features" data-i18n="nav.features">核心能力</a></li>
+              <li><a href="#catalog" data-i18n="nav.catalog">指标与画线</a></li>
+              <li><a href="#architecture" data-i18n="nav.arch">架构与性能</a></li>
+            </ul>
+          </div>
+
+          <div class="footer-col">
+            <h4 data-i18n="foot.col2">开发者资源</h4>
+            <ul>
+              <li><a href="#quickstart" data-i18n="nav.start">快速开始</a></li>
+              <li><a href="https://kense-labs.github.io/klang/" target="_blank" rel="noreferrer">K Language</a></li>
+              <li><a href="https://kense-labs.github.io/KUI/" target="_blank" rel="noreferrer">KUI &amp; KGPUI</a></li>
+              <li><a href="https://github.com/kense-labs/ktrade" target="_blank" rel="noreferrer">GitHub ↗</a></li>
+            </ul>
+          </div>
+
+          <div class="footer-col">
+            <h4 data-i18n="foot.col3">Kense 生态</h4>
+            <ul>
+              <li><a href="https://kense-labs.github.io/" target="_blank" rel="noreferrer">Kense Home</a></li>
+              <li><a href="https://kense-labs.github.io/kgame/" target="_blank" rel="noreferrer">KGame</a></li>
+              <li><a href="https://kense-labs.github.io/krun/" target="_blank" rel="noreferrer">KRun</a></li>
+              <li><a href="https://kense-labs.github.io/kfik/" target="_blank" rel="noreferrer">Kfik</a></li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="footer-legal">
+          <span>© Kense · Built with Pure K &amp; KGPUI</span>
+          <a href="https://github.com/kense-labs/ktrade" target="_blank" rel="noreferrer">github.com/kense-labs/ktrade</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Back-to-Top Circular Progress Ring -->
+  <button type="button" class="btt-fab" data-btt aria-label="Back to top" title="Back to top">
+    <svg class="btt-ring" viewBox="0 0 40 40" aria-hidden="true">
+      <circle class="btt-track" cx="20" cy="20" r="18.5"/>
+      <circle class="btt-fill" cx="20" cy="20" r="18.5"/>
+    </svg>
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 12.5V3.5M4 7.5 8 3.5l4 4"/></svg>
+  </button>
+
+  <script src="./catalog-data.js"></script>
+  <script src="./chart-engine.js"></script>
+  <script src="./site.js"></script>
+</body>
+</html>

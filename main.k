@@ -1,0 +1,471 @@
+// KTrade — 100% Pure-K KGPUI + Metal/Vulkan/D3D12 Financial Charting Platform
+// Pixel-accurate replica of LuxAlgo/Vela (https://github.com/LuxAlgo/Vela).
+
+import std;
+import os;
+import time;
+import gfx;
+import ui;
+import kgpui;
+import kgpui.desktop;
+import src.core.theme.palette;
+import src.core.theme.tokens;
+import src.core.i18n.i18n;
+import src.core.model.ohlcv;
+import src.core.format.format;
+import src.core.price_styles.transform;
+import src.core.indicators.vpvr;
+import src.core.indicators.math_ops;
+import src.core.indicators.catalog;
+import src.core.scripting.engine;
+import src.core.drawings.drawings;
+import src.core.replay.replay;
+import src.core.heatmap.heatmap;
+import src.data.bar_store;
+import src.data.fixture_provider;
+import src.data.live_providers;
+import src.renderer.coord_system;
+import src.renderer.scene_graph;
+import src.renderer.gpu_backend;
+import src.renderer.chart_painter;
+import src.renderer.drawing_painter;
+import src.ui.icons;
+import src.ui.workspace_state;
+import src.ui.chrome_bars;
+import src.ui.overlays;
+import src.ui.app_controller;
+
+fn setup_showcase_scene(
+    app: kt_ui::WorkspaceApp&,
+    ind_arena: kt_model::IndicatorArena&,
+    drawings: kt_draw::DrawingStore&,
+    heatmap: kt_heatmap::HeatmapSurface&,
+    idx: i64,
+    win_w: f32,
+    win_h: f32,
+) -> const u8[:] {
+    kt_ui::ws_init(app, ind_arena, false);
+    drawings.items.clear();
+    drawings.selected_id = 0;
+    app.replay.active = false;
+    heatmap.enabled = false;
+    app.side_panel = kt_ui::SidePanelTab.None;
+    app.overlay = kt_ui::OverlayKind.None;
+
+    let dsl = app.disp_bars[app.cells[0].disp_start..(app.cells[0].disp_start + app.cells[0].disp_len)];
+    let n = dsl.len;
+
+    if idx == 0 {
+        kt_ui::ws_set_layout(app, ind_arena, 1, 1, win_w, win_h);
+        app.cells[0].ch_active = true;
+        app.cells[0].ch_x = 920.0;
+        app.cells[0].ch_y = 320.0;
+        app.cells[0].ch_bar_idx = max(0, n - 24);
+        return "01_default_dark.png";
+    }
+    if idx == 1 {
+        kt_ui::ws_set_layout(app, ind_arena, 1, 1, win_w, win_h);
+        app.theme_mode = kt_theme::ThemeMode.Light;
+        app.tokens = kt_theme::tokens_for_mode(kt_theme::ThemeMode.Light);
+        return "02_default_light.png";
+    }
+    if idx == 2 {
+        kt_ui::ws_set_layout(app, ind_arena, 2, 2, win_w, win_h);
+        app.cells[0].price_style = kt_model::PriceStyle.HollowCandles;
+        app.cells[1].price_style = kt_model::PriceStyle.HeikinAshi;
+        app.cells[2].price_style = kt_model::PriceStyle.Area;
+        app.cells[3].price_style = kt_model::PriceStyle.Baseline;
+        for c in 0..4 { kt_ui::ws_recompute_cell_indicators(app, ind_arena, c as i32); }
+        return "03_price_styles.png";
+    }
+    if idx == 3 {
+        kt_ui::ws_set_layout(app, ind_arena, 1, 1, win_w, win_h);
+        app.cells[0].show_vpvr = true;
+        kt_ui::ws_add_indicator_to_cell(app, ind_arena, 0, "ichimoku");
+        kt_ui::ws_add_indicator_to_cell(app, ind_arena, 0, "rsi");
+        kt_ui::ws_add_indicator_to_cell(app, ind_arena, 0, "macd");
+        kt_render::fit_bars(app.cells[0].viewport, app.cells[0].disp_len, app.cells[0].panes.panes[0].bounds.data_w, 110, 26.0);
+        return "04_indicators_vpvr.png";
+    }
+    if idx == 4 {
+        kt_ui::ws_set_layout(app, ind_arena, 1, 1, win_w, win_h);
+        if n > 104 {
+            // Left: Bullish Order Block (cleanly separated from Fib & Position)
+            var ob = kt_draw::Drawing { anchor_count: 2, color: kt_theme::col_bullish(), visible: true, .. };
+            kt_model::copy_str32(ob.kind_id, "orderblock");
+            kt_model::copy_str64(ob.text, "Bullish OB");
+            ob.anchors[0] = kt_draw::DrawingAnchor { time_ms: dsl[n - 102].time, price: dsl[n - 102].low * 0.994 };
+            ob.anchors[1] = kt_draw::DrawingAnchor { time_ms: dsl[n - 74].time, price: dsl[n - 102].high * 1.008 };
+            let _ = kt_draw::store_add(drawings, ob);
+
+            // Middle: Fibonacci Retracement spanning full local swing low -> swing high
+            var sw_lo = dsl[n - 68].low;
+            var sw_hi = dsl[n - 68].high;
+            for k in (n - 68)..(n - 28) {
+                if dsl[k].low < sw_lo { sw_lo = dsl[k].low; }
+                if dsl[k].high > sw_hi { sw_hi = dsl[k].high; }
+            }
+            var fib = kt_draw::Drawing { anchor_count: 2, color: kt_theme::col_info(), visible: true, .. };
+            kt_model::copy_str32(fib.kind_id, "fibretracement");
+            fib.anchors[0] = kt_draw::DrawingAnchor { time_ms: dsl[n - 68].time, price: sw_lo * 0.992 };
+            fib.anchors[1] = kt_draw::DrawingAnchor { time_ms: dsl[n - 28].time, price: sw_hi * 1.008 };
+            let _ = kt_draw::store_add(drawings, fib);
+
+            // Right: Long Position (ample headroom inside canvas)
+            var pos = kt_draw::Drawing { anchor_count: 3, color: kt_theme::col_bullish(), visible: true, .. };
+            kt_model::copy_str32(pos.kind_id, "position");
+            let ep = dsl[n - 22].close;
+            pos.anchors[0] = kt_draw::DrawingAnchor { time_ms: dsl[n - 22].time, price: ep };
+            pos.anchors[1] = kt_draw::DrawingAnchor { time_ms: dsl[n - 3].time,  price: ep * 1.042 };
+            pos.anchors[2] = kt_draw::DrawingAnchor { time_ms: dsl[n - 3].time,  price: ep * 0.972 };
+            let pid = kt_draw::store_add(drawings, pos);
+            kt_draw::store_select(drawings, pid);
+        }
+        return "05_drawings_showcase.png";
+    }
+    if idx == 5 {
+        kt_ui::ws_set_layout(app, ind_arena, 2, 2, win_w, win_h);
+        app.active_cell = 1;
+        let b1 = app.disp_bars[app.cells[1].disp_start..(app.cells[1].disp_start + app.cells[1].disp_len)];
+        if b1.len > 64 {
+            var sw_lo = b1[b1.len - 62].low;
+            var sw_hi = b1[b1.len - 62].high;
+            for k in (b1.len - 62)..(b1.len - 3) {
+                if b1[k].low < sw_lo { sw_lo = b1[k].low; }
+                if b1[k].high > sw_hi { sw_hi = b1[k].high; }
+            }
+            var fib = kt_draw::Drawing { anchor_count: 2, color: kt_theme::col_info(), visible: true, .. };
+            kt_model::copy_str32(fib.kind_id, "fibretracement");
+            fib.anchors[0] = kt_draw::DrawingAnchor { time_ms: b1[b1.len - 62].time, price: sw_lo * 0.998 };
+            fib.anchors[1] = kt_draw::DrawingAnchor { time_ms: b1[b1.len - 3].time,  price: sw_hi * 0.990 };
+            let _ = kt_draw::store_add(drawings, fib);
+        }
+        return "06_workspace_2x2.png";
+    }
+    if idx == 6 {
+        kt_ui::ws_set_layout(app, ind_arena, 1, 1, win_w, win_h);
+        kt_replay::replay_enter(app.replay, app.cells[0].bars_len, 185);
+        kt_ui::ws_recompute_cell_indicators(app, ind_arena, 0);
+        kt_render::fit_bars(app.cells[0].viewport, app.cells[0].disp_len, app.cells[0].panes.panes[0].bounds.data_w, 120, 10.0);
+        return "07_replay_mode.png";
+    }
+    if idx == 7 {
+        kt_ui::ws_set_layout(app, ind_arena, 1, 1, win_w, win_h);
+        heatmap.enabled = true;
+        heatmap.ramp = kt_heatmap::HeatmapRamp.Vela;
+        return "08_heatmap_overlay.png";
+    }
+    if idx == 8 {
+        kt_ui::ws_set_layout(app, ind_arena, 1, 1, win_w, win_h);
+        app.side_panel = kt_ui::SidePanelTab.DataWindow;
+        app.cells[0].ch_active = true;
+        app.cells[0].ch_x = 760.0;
+        app.cells[0].ch_y = 300.0;
+        app.cells[0].ch_bar_idx = max(0, n - 18);
+        return "09_side_panels.png";
+    }
+    if idx == 9 {
+        kt_ui::ws_set_layout(app, ind_arena, 1, 1, win_w, win_h);
+        app.overlay = kt_ui::OverlayKind.IndicatorPicker;
+        app.ind_cat_idx = 0;
+        return "10_indicator_picker.png";
+    }
+    if idx == 10 {
+        kt_ui::ws_set_layout(app, ind_arena, 1, 1, win_w, win_h);
+        app.overlay = kt_ui::OverlayKind.SettingsDialog;
+        return "11_settings_dialog.png";
+    }
+    kt_ui::ws_set_layout(app, ind_arena, 1, 1, win_w, win_h);
+    app.side_panel = kt_ui::SidePanelTab.Watchlist;
+    app.overlay = kt_ui::OverlayKind.LayoutPicker;
+    "12_layout_and_watchlist.png"
+}
+
+fn run_dump_matrix(out_dir: const u8[:], w: i64, h: i64) {
+    guard gfx::open_headless(w, h) else {
+        write_stdout("ktrade: failed to open headless GPU device\n");
+        exit(1);
+    }
+    defer gfx::close();
+
+    var gpu = kt_gpu::KtGpuRenderer { .. };
+    guard kt_gpu::gpu_init(gpu, 1.0) else {
+        write_stdout("ktrade: failed to init GPU renderer\n");
+        exit(1);
+    }
+    defer kt_gpu::gpu_destroy(gpu);
+
+    var app = kt_ui::WorkspaceApp { .. };
+    var ind_arena = kt_model::IndicatorArena { .. };
+    var drawings = kt_draw::DrawingStore { .. };
+    var heatmap = kt_heatmap::HeatmapSurface { .. };
+    var canvas = kt_gpu::KtCanvas { .. };
+
+    for idx in 0..12 {
+        let fname = setup_showcase_scene(app, ind_arena, drawings, heatmap, idx, w, h);
+        if !gfx::frame() { break; }
+        kt_ui::ws_render_frame(app, ind_arena, drawings, heatmap, canvas, w, h, 1.0);
+        kt_gpu::gpu_render(gpu, canvas);
+        gfx::flush();
+
+        var full_p: u8[>..] = [];
+        full_p.append(out_dir);
+        full_p.push('/');
+        full_p.append(fname);
+        let ok = gfx::save_png(gfx::screen(), full_p[..]);
+        assert(ok);
+        write_stdout(str("rendered ", full_p[..], " (", canvas.tri_verts.len, " verts, ", canvas.ops.len, " ops)\n"));
+    }
+}
+
+fn run_bench() {
+    let w: i64 = 1440;
+    let h: i64 = 900;
+    guard gfx::open_headless(w, h) else { exit(1); }
+    defer gfx::close();
+    var gpu = kt_gpu::KtGpuRenderer { .. };
+    guard kt_gpu::gpu_init(gpu, 1.0) else { exit(1); }
+    defer kt_gpu::gpu_destroy(gpu);
+
+    var app = kt_ui::WorkspaceApp { .. };
+    var ind_arena = kt_model::IndicatorArena { .. };
+    var drawings = kt_draw::DrawingStore { .. };
+    var heatmap = kt_heatmap::HeatmapSurface { .. };
+    var canvas = kt_gpu::KtCanvas { .. };
+
+    // Benchmark 1: Full VelaWorkspace + 10,000 bars (500 visible + BB + Elder Ray + VPVR)
+    kt_ui::ws_init(app, ind_arena, false);
+    kt_ui::ws_load_cell_data(app, ind_arena, 0, "BTCUSDT", "1h", 10000);
+    app.cells[0].show_vpvr = true;
+    kt_ui::ws_set_layout(app, ind_arena, 1, 1, w, h);
+    kt_render::fit_bars(app.cells[0].viewport, app.cells[0].disp_len, app.cells[0].panes.panes[0].bounds.data_w, 500, 8.0);
+    if gfx::frame() {
+        kt_ui::ws_render_frame(app, ind_arena, drawings, heatmap, canvas, w, h, 1.0);
+        kt_gpu::gpu_render(gpu, canvas);
+    }
+    gfx::flush();
+
+    let frames: i64 = 60;
+    let t0 = time::monotonic_ns();
+    for _ in 0..frames {
+        if !gfx::frame() { break; }
+        kt_ui::ws_render_frame(app, ind_arena, drawings, heatmap, canvas, w, h, 1.0);
+        kt_gpu::gpu_render(gpu, canvas);
+    }
+    gfx::flush();
+    let avg1 = (((time::monotonic_ns() - t0) as f64) / 1000000.0) / frames;
+    write_stdout(str("[BENCH 1] 1x1 + 10,000 bars (500 vis + BB + ElderRay + VPVR): avg ", avg1, " ms/frame (", canvas.tri_verts.len, " verts, ", canvas.ops.len, " ops)\n"));
+
+    // Benchmark 2: Extreme Zoom-Out LOD Stress (ALL 10,000 bars visible simultaneously!)
+    kt_render::fit_bars(app.cells[0].viewport, app.cells[0].disp_len, app.cells[0].panes.panes[0].bounds.data_w, 10000, 2.0);
+    let t1 = time::monotonic_ns();
+    for _ in 0..frames {
+        if !gfx::frame() { break; }
+        kt_ui::ws_render_frame(app, ind_arena, drawings, heatmap, canvas, w, h, 1.0);
+        kt_gpu::gpu_render(gpu, canvas);
+    }
+    gfx::flush();
+    let avg2 = (((time::monotonic_ns() - t1) as f64) / 1000000.0) / frames;
+    write_stdout(str("[BENCH 2] 1x1 + ALL 10,000 bars visible (3-tier Candle/Vol/Line LOD): avg ", avg2, " ms/frame (", canvas.tri_verts.len, " verts, ", canvas.ops.len, " ops)\n"));
+
+    // Benchmark 3: 4x4 (16-Cell) Multi-Chart Workspace Stress
+    kt_ui::ws_init(app, ind_arena, false);
+    kt_ui::ws_set_layout(app, ind_arena, 4, 4, w, h);
+    let t2 = time::monotonic_ns();
+    for _ in 0..frames {
+        if !gfx::frame() { break; }
+        kt_ui::ws_render_frame(app, ind_arena, drawings, heatmap, canvas, w, h, 1.0);
+        kt_gpu::gpu_render(gpu, canvas);
+    }
+    gfx::flush();
+    let avg3 = (((time::monotonic_ns() - t2) as f64) / 1000000.0) / frames;
+    write_stdout(str("[BENCH 3] 4x4 (16-Cell) Multi-Chart Workspace: avg ", avg3, " ms/frame (", canvas.tri_verts.len, " verts, ", canvas.ops.len, " ops)\n"));
+}
+
+fn run_interactive_desktop(live: bool, light: bool, start_sym: const u8[:], start_loc: kt_i18n::Locale) {
+    guard gfx::open("KTrade", 1440, 900, gfx::WINDOW_RESIZABLE) else {
+        write_stdout("ktrade: failed to open desktop window\n");
+        exit(1);
+    }
+    defer gfx::close();
+    gfx::text_input(true);
+
+    let scale = max(1.0, gfx::display_scale());
+    var gpu = kt_gpu::KtGpuRenderer { .. };
+    guard kt_gpu::gpu_init(gpu, scale) else {
+        write_stdout("ktrade: failed to init GPU renderer\n");
+        exit(1);
+    }
+    defer kt_gpu::gpu_destroy(gpu);
+
+    var app = kt_ui::WorkspaceApp { .. };
+    var ind_arena = kt_model::IndicatorArena { .. };
+    var drawings = kt_draw::DrawingStore { .. };
+    var heatmap = kt_heatmap::HeatmapSurface { .. };
+    app.locale = start_loc;
+    kt_ui::ws_init(app, ind_arena, live);
+    if light {
+        app.theme_mode = kt_theme::ThemeMode.Light;
+        app.tokens = kt_theme::tokens_for_mode(kt_theme::ThemeMode.Light);
+    }
+    if start_sym.len > 0 {
+        kt_ui::ws_load_cell_data(app, ind_arena, 0, start_sym, "1h", 260);
+    }
+    var canvas = kt_gpu::KtCanvas { .. };
+    var last_ns = time::monotonic_ns();
+
+    while gfx::frame() {
+        if app.quit_requested { break; }
+        let now_ns = time::monotonic_ns();
+        let dt_sec = clamp((((now_ns - last_ns)) / 1000000000.0) as f32, 0.001, 0.05);
+        last_ns = now_ns;
+        app.now_epoch_ms = time::wall_ns() / 1000000;
+
+        let sc = gfx::screen_size();
+        let pd = max(1.0, gfx::pixel_density());
+        let lw = (sc.x) / pd;
+        let lh = (sc.y) / pd;
+
+        let evs = gfx::events();
+        for ev in evs {
+            if ev.kind == gfx::EVENT_MOUSE_MOTION {
+                kt_ui::ws_on_mouse_move(app, drawings, ev.x / pd, ev.y / pd, lw, lh);
+            } else if ev.kind == gfx::EVENT_MOUSE_BUTTON {
+                if ev.down {
+                    kt_ui::ws_on_mouse_down(app, ind_arena, drawings, heatmap, ev.x / pd, ev.y / pd, ev.button, ev.clicks, lw, lh);
+                } else {
+                    kt_ui::ws_on_mouse_up(app);
+                }
+            } else if ev.kind == gfx::EVENT_MOUSE_WHEEL {
+                let sh = (ev.mods & gfx::MOD_SHIFT) != 0;
+                kt_ui::ws_on_wheel(app, ev.x, ev.y, sh);
+            } else if ev.kind == gfx::EVENT_TEXT {
+                kt_ui::ws_on_text_input(app, ev.codepoint);
+            } else if ev.kind == gfx::EVENT_KEY && ev.down {
+                let name = gfx::key_name(ev.scancode);
+                let cm = ((ev.mods & gfx::MOD_CTRL) != 0) || ((ev.mods & gfx::MOD_GUI) != 0);
+                let al = (ev.mods & gfx::MOD_ALT) != 0;
+                let sh = (ev.mods & gfx::MOD_SHIFT) != 0;
+                kt_ui::ws_on_key_down_full(app, ind_arena, drawings, name, cm, al, sh, lw, lh);
+            }
+        }
+
+        let _ = kt_ui::ws_step_frame(app, ind_arena, dt_sec);
+        kt_ui::ws_render_frame(app, ind_arena, drawings, heatmap, canvas, lw, lh, pd);
+        kt_gpu::gpu_render(gpu, canvas);
+
+        if app.screenshot_req {
+            app.screenshot_req = false;
+            gfx::flush();
+            let _ = gfx::save_png(gfx::screen(), "build/ktrade_capture.png");
+        }
+    }
+}
+
+fn main() {
+    let argv = args();
+    var smoke = false;
+    var bench = false;
+    var live = false;
+    var light = false;
+    var shot_preset: i64 = 0;
+    var out_png: u8[..256] = [];
+    var dump_dir: u8[..256] = [];
+    var start_sym: u8[..32] = [];
+    var start_loc = kt_i18n::Locale.En;
+    var extra_overlay: i64 = 0; // 1=lang_menu, 2=drawing_flyout_text, 3=price_style_menu, 4=context_menu
+
+    var i: i64 = 1;
+    while i < argv.len {
+        let a = argv[i];
+        if a == "--smoke" { smoke = true; i += 1; }
+        else if a == "--bench" { bench = true; i += 1; }
+        else if a == "--light" { light = true; i += 1; }
+        else if a == "--lang" && i + 1 < argv.len {
+            start_loc = kt_i18n::locale_from_code(argv[i + 1]);
+            i += 2;
+        } else if a == "--live" {
+            live = true;
+            if i + 1 < argv.len && argv[i + 1][0] != '-' {
+                start_sym.clear(); start_sym.append(argv[i + 1]);
+                i += 2;
+            } else { i += 1; }
+        } else if a == "--demo" { live = false; i += 1; }
+        else if a == "--screenshot" && i + 2 < argv.len {
+            if argv[i + 1] == "workspace_2x2" { shot_preset = 5; }
+            else if argv[i + 1] == "drawings" { shot_preset = 4; }
+            else if argv[i + 1] == "indicators" { shot_preset = 9; }
+            else if argv[i + 1] == "settings" { shot_preset = 10; }
+            else if argv[i + 1] == "settings_symbol" { shot_preset = 10; extra_overlay = 5; }
+            else if argv[i + 1] == "timeframe_menu" { shot_preset = 0; extra_overlay = 6; }
+            else if argv[i + 1] == "shortcuts_modal" { shot_preset = 0; extra_overlay = 7; }
+            else if argv[i + 1] == "lang_menu" { shot_preset = 0; extra_overlay = 1; }
+            else if argv[i + 1] == "drawing_flyout" { shot_preset = 0; extra_overlay = 2; }
+            else if argv[i + 1] == "price_styles_menu" { shot_preset = 0; extra_overlay = 3; }
+            else if argv[i + 1] == "context_menu" { shot_preset = 0; extra_overlay = 4; }
+            out_png.clear(); out_png.append(argv[i + 2]);
+            i += 3;
+        } else if a == "--dump-matrix" && i + 1 < argv.len {
+            dump_dir.clear(); dump_dir.append(argv[i + 1]);
+            i += 2;
+        } else { i += 1; }
+    }
+
+    if bench {
+        run_bench();
+        return;
+    }
+    if dump_dir.len > 0 {
+        run_dump_matrix(dump_dir[..], 1440, 900);
+        return;
+    }
+    if smoke || out_png.len > 0 {
+        guard gfx::open_headless(1440, 900) else { exit(1); }
+        defer gfx::close();
+        var gpu = kt_gpu::KtGpuRenderer { .. };
+        guard kt_gpu::gpu_init(gpu, 1.0) else { exit(1); }
+        defer kt_gpu::gpu_destroy(gpu);
+
+        var app = kt_ui::WorkspaceApp { .. };
+        var ind_arena = kt_model::IndicatorArena { .. };
+        var drawings = kt_draw::DrawingStore { .. };
+        var heatmap = kt_heatmap::HeatmapSurface { .. };
+        app.locale = start_loc;
+        let _ = setup_showcase_scene(app, ind_arena, drawings, heatmap, if light { 1 } else { shot_preset }, 1440.0, 900.0);
+        if extra_overlay == 1 { app.overlay = kt_ui::OverlayKind.LanguageMenu; }
+        else if extra_overlay == 2 {
+            app.overlay = kt_ui::OverlayKind.DrawingFlyout;
+            app.flyout_group = 4; // Annotations (TEXT / ARROWS / MARKS)
+            app.flyout_y = 240.0;
+            app.fav_drawings[67] = true; // Star Callout
+            kt_model::copy_str32(drawings.armed_tool, "callout");
+        } else if extra_overlay == 3 {
+            app.overlay = kt_ui::OverlayKind.PriceStyleMenu;
+        } else if extra_overlay == 4 {
+            app.overlay = kt_ui::OverlayKind.ContextMenu;
+            app.ctx_menu_x = 560.0;
+            app.ctx_menu_y = 260.0;
+        } else if extra_overlay == 6 {
+            app.overlay = kt_ui::OverlayKind.TimeframeMenu;
+        } else if extra_overlay == 7 {
+            app.overlay = kt_ui::OverlayKind.ShortcutsModal;
+        }
+        if shot_preset == 10 {
+            app.settings_tab = if extra_overlay == 5 { kt_ui::SettingsTab.Symbol } else { kt_ui::SettingsTab.Theme };
+        }
+        var canvas = kt_gpu::KtCanvas { .. };
+        if gfx::frame() {
+            kt_ui::ws_render_frame(app, ind_arena, drawings, heatmap, canvas, 1440.0, 900.0, 1.0);
+            kt_gpu::gpu_render(gpu, canvas);
+        }
+        gfx::flush();
+        if out_png.len > 0 {
+            let ok = gfx::save_png(gfx::screen(), out_png[..]);
+            assert(ok);
+        }
+        write_stdout("ktrade smoke ok\n");
+        return;
+    }
+
+    run_interactive_desktop(live, light, start_sym[..], start_loc);
+}
