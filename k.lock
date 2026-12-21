@@ -1,9 +1,9 @@
 KLOCK	1
-project	ktrade	.	0.1.0	e3c74df7ab4405565d51ce75b66b00ea3840fa9bcb5ce14bb8501789fe3cf03b
+project	ktrade	.	0.1.0	1aa6fe7c0b61a1d576695040d67d8b9a9f77b0d2bb37e93382903f43e4314f7d
 git	kgpui	https://github.com/kense-labs/KGPUI	1.1.2	f61ea792c8bf672283e64e98170b00bacf19c476	903585ca643e148f2a28fbef6bc84ee26a30baad641117647b4fce828c308801	^1.1.2
 git	gfx	https://github.com/kense-labs/k-gfx	0.8.3	3edeb2736899346bb9d468f593c4b0b09c7fe69f	d3a72115ecf9b208ddda1067368794b08cc59c3b365a0ce4cd698659bd7fd9b7	main
 git	ui	https://github.com/kense-labs/k-ui	0.8.3	facf154d92726b506139a4d109bab4f38e54dbe7	06c7b08653ed56d9891fd06547e14d293410491e5d23db5e11f1e73537739484	main
 edge	0	1	run	^1.1.2
 edge	0	2	run	main
 edge	0	3	run	main
-checksum	f3cb2b54c61235dcdbd0c9dcf1b775b9aac68baacc28c7296a195264a79c8e6b
+checksum	fc4fa67c0a99b5335363bbdce9bbe6af1299dee050fb25f237f4fc0a8c3e8dbf

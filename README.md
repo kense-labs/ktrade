@@ -66,10 +66,11 @@ Reproduced via `make bench` (headless 1440×900 Metal GPU pipeline, Apple M6, `b
 | **GPU Chart Renderer** | 5 embedded GLSL 450 shaders (`embed_shader`): SDF rounded quads/borders/gradients, analytical Gaussian shadows, analytic per-vertex AA lines & circles, single-atlas TrueType + RGBA8 textures, radial glow |
 | **Price Styles (10)** | Candles, Hollow Candles, Bars (OHLC), Line, Line with Markers, Step Line, Area, Baseline, Columns, Heikin-Ashi |
 | **Scales & Workspace** | Linear, Logarithmic, Percentage (`%`), Indexed-to-100; cursor-anchored zoom, inertia pan, manual price-axis drag; `1×1`..`4×4` layouts with draggable splitters & crosshair/symbol/interval/range sync |
-| **Indicators (78 + VPVR)** | 8 categories (Built-ins, Averages, Bands, Oscillators, Trend, Volatility, Volume, Overlays), right-aligned VPVR with POC + 70% Value Area, and multi-symbol Compare overlay |
-| **Drawings (79 Tools)** | 6 groups (Lines/Channels/Pitchforks, Fib/Gann/OB/FVG/Liquidity, Patterns/Harmonics/Elliott, Shapes, Annotations, Measure/Position); Weak/Strong OHLC magnet, Undo/Redo, JSON round-trip, framed icon popovers & favorite stars |
+| **Drawings (79 Tools)** | 6 groups (Lines/Channels/Pitchforks, Fib/Gann/OB/FVG/Liquidity, Patterns/Harmonics/Elliott, Shapes, Annotations, Measure/Position); Weak/Strong OHLC magnet, Undo/Redo, JSON round-trip, framed icon popovers, favorite stars & inline text label editor |
+| **Indicators & Editing** | 78 built-in indicators across 8 categories, VPVR with POC + 70% Value Area, Compare overlay, and one-click **Indicator Settings Modal** (live period steppers + color swatches) |
+| **Pine Scripting & Backtest** | Live `input.int`/`input.float`, series variables, comparisons/ternary, `ta.crossover`/`ta.crossunder`, and deterministic `strategy.entry`/`strategy.close` backtester with on-chart trade markers & win-rate/PnL/drawdown metrics |
 | **Replay & Heatmap** | Zero-leakage Bar-by-Bar Replay (`play/pause`, step back/forward, speed control) and GPU-rasterized Orderbook/Liquidity Heatmap (`Default`, `Inferno`, `Viridis`, `Plasma`) |
-| **Live Market Data** | Direct HTTPS providers over K stdlib `http.client` for **Binance** (Spot / US / Futures `.P`), **Coinbase Exchange**, and **Hyperliquid Perps**, plus deterministic multi-symbol offline fixtures |
+| **Live Market Data & Persistence** | Pure-K RFC 6455 + TLS 1.3 **WebSocket** streaming (`src/data/ws_stream.k`), left-edge historical scrollback pagination, HTTPS REST providers (Binance / Coinbase / Hyperliquid), and atomic `~/.config/ktrade/workspace.json` persistence |
 | **Internationalization (8)** | **English**, **简体中文**, **繁體中文**, **日本語**, **한국어**, **Español**, **Français**, **Deutsch** — full UTF-8 + system CJK TrueType fallback baked into the shared GPU font atlas |
 
 ## Pine-Subset Scripting
@@ -153,8 +154,9 @@ All package dependencies (`kgpui`, `gfx`, `ui`) are declared in [`k.kcl`](k.kcl)
 
 ### Current scope & known limits
 
-- **Market data**: Live feeds connect to public read-only exchange REST endpoints (no API keys required, no order placement / brokerage execution).
-- **Persistence**: Drawings serialize cleanly to/from JSON via the core codec; UI session preferences (favorite drawing stars, active layout, replay cursor) are currently in-memory per session.
+- **Market data**: Live feeds connect to public read-only exchange REST & WebSocket endpoints (no API keys required, no order placement / brokerage execution).
+- **Persistence**: Atomic `~/.config/ktrade/workspace.json` persistence (`--config <path>` supported) saves theme, locale, layout, active symbol/timeframe/style, visual toggles, favorite stars, alerts, and drawings via crash-safe temp-file rename.
+- **Formal verification**: Core numeric/bounds/no-lookahead/backtest/history invariants are formally verified with **Z3 SMT2** (6 theorems + 6 planted mutants) and **TLC TLA+** ([`specs/tla/KTradeSync.tla`](specs/tla/KTradeSync.tla) — 960 base / 8,000 enlarged distinct states, 100% action coverage, 4 planted mutants verified `ABLE TO FAIL`).
 - **Standalone website**: [`website/server.k`](website/server.k) binds local loopback (`127.0.0.1:4173`) with a non-blocking `net::poll_read` connection pool; production static hosting is automated via [`.github/workflows/pages.yml`](.github/workflows/pages.yml).
 
 ### Verification suite
@@ -162,7 +164,8 @@ All package dependencies (`kgpui`, `gfx`, `ui`) are declared in [`k.kcl`](k.kcl)
 ```sh
 k audit           # Verify locked dependency graph (k.kcl / k.lock)
 make check        # Static typecheck across desktop app & website server (0 warnings)
-make test         # Run all 6 pure-K test suites (core, renderer, indicators, drawings, UI E2E, live providers)
+make test         # Run all 7 pure-K test suites (core, renderer, indicators, drawings, UI E2E, live providers, roadmap E2E)
+make verify       # Run Z3 SMT2 (6 theorems + 6 mutants) & TLC TLA+ (base + enlarged + 4 mutants) formal verification
 make pixel-diff   # Render 12 headless GPU scenes & run visual parity checks
 make bench        # Reproduce 10,000-bar / 16-cell GPU frame-time metrics
 ```

@@ -1,6 +1,6 @@
 export PATH := /opt/homebrew/bin:/usr/local/bin:$(HOME)/.local/bin:$(PATH)
 
-.PHONY: lock audit build site-build site check test smoke dump-matrix pixel-diff e2e bench dev live clean
+.PHONY: lock audit build site-build site check test smoke dump-matrix pixel-diff e2e verify bench dev live clean
 
 BIN := build/ktrade
 SITE_BIN := build/ktrade-site
@@ -43,6 +43,10 @@ pixel-diff: dump-matrix
 
 e2e:
 	k test --locked tests/live_provider_e2e.k
+	k test --locked tests/roadmap_e2e_tests.k
+
+verify:
+	python3 verification/run_formal.py
 
 bench: build
 	$(BIN) --bench

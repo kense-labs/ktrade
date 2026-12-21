@@ -1,0 +1,25 @@
+# model-check-design freeze: spec=KTradeSync.tla config=KTradeSync.cfg at 2026-12-21T05:32Z
+# Do not edit. Weakening any line needs the user's approval and a fresh judge (references/judge.md).
+inv 43e4cc1a71534d653e179831c62a90cc0d4d4d4ba0f3bd9b28762f7315ac0e2e TypeOK
+inv e5c01da06e853d1e89d3356cfacc69cf3d2769729668365201befdc3bb093fa8 MonotonicBars
+inv d8c2a59376375546fb06240d446e8c8efc5b811931be45bab980f4b6a95f2867 NoLookaheadInReplay
+inv 8dc694b07dc5dcca225f1b79a679d0dae023121b613107a4d5cfdba7ac28b753 AtomicPersistenceValid
+inv ae19257e05a4f19ba6043e6625c9369f614357b196242c6e98e9c6d111cc11f4 UndoRedoBounded
+const MaxBars 4
+const MaxHist 2
+const MaxDiskVer 2
+action DrawPush
+action DrawRedo
+action DrawUndo
+action PersistAtomicRename
+action PersistCrashMidStage
+action PersistMutate
+action PersistStageTemp
+action ReplayEnter
+action ReplayExit
+action ReplayStepBack
+action ReplayStepForward
+action ScrollbackPrepend
+action WsAppendBar
+action WsRejectStale
+deadlock on
