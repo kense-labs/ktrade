@@ -1,103 +1,172 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="website/assets/kense-mark-dark.svg">
+  <img src="website/assets/kense-mark-light.svg" alt="Kense mark for KTrade" width="72" height="72">
+</picture>
+
 # KTrade
 
-**English** · [简体中文](README.zh-CN.md) · [Live Website](https://kense-labs.github.io/ktrade/) · [MIT](LICENSE)
+[![Pages](https://github.com/kense-labs/ktrade/actions/workflows/pages.yml/badge.svg)](https://github.com/kense-labs/ktrade/actions/workflows/pages.yml)
+[![Language: K](https://img.shields.io/badge/language-Pure%20K%20%E2%89%A50.8.3-111827)](https://github.com/kense-labs/klang)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Website](https://img.shields.io/badge/site-kense--labs.github.io%2Fktrade-0ea5e9)](https://kense-labs.github.io/ktrade/en/)
 
-**KTrade** is a 100% pure-[K](https://github.com/kense-labs/klang) (`>= 0.8.3`) native GPU financial charting platform built on **KGPUI** (`kense-labs/KGPUI`) and **k-gfx** (Metal / Vulkan / D3D12) for **Kense OS**. Zero `vendor/` copies, zero Rust/Go/Node runtime bridges — one declarative `k.kcl` workspace drives sub-millisecond multi-chart GPU rendering, 78 built-in technical indicators, a live Pine-subset scripting engine, 79 interactive drawing tools, Bar Replay, GPU Liquidity Heatmap, live exchange feeds, and 8-language internationalization.
+**English** · [简体中文](README.zh-CN.md)
 
-![KTrade Multi-Chart Dark Workspace](website/assets/screenshots/06_workspace_2x2.png)
+[Quick Start](#quick-start) · [Benchmarks](#verified-gpu-benchmarks) · [Capabilities](#capabilities) · [Pine Scripting](#pine-subset-scripting) · [CLI & Shortcuts](#cli-options--shortcuts) · [Architecture](#architecture) · [Scope & Verification](#scope--verification)
 
-[Highlights](#highlights) · [Architecture](#architecture) · [Quick Start](#quick-start) · [Interactive Website](#interactive-website) · [Screenshots](#screenshots)
+**KTrade** is a 100% pure-[K](https://github.com/kense-labs/klang) native GPU financial charting terminal built on **KGPUI** ([`kense-labs/KGPUI`](https://github.com/kense-labs/KGPUI)) and **k-gfx** (Metal / Vulkan / D3D12) for **Kense OS**. It compiles directly to a native binary with zero Electron/browser overhead, zero Rust/Go/Node bridges, and zero `vendor/` copies — delivering sub-millisecond multi-chart rendering, 78 built-in indicators, a live Pine-subset script evaluator, 79 drawing tools, Bar Replay, GPU Liquidity Heatmap, live exchange feeds, and 8-language internationalization.
 
-## Highlights
+Explore the interactive showcase at **[kense-labs.github.io/ktrade/en/](https://kense-labs.github.io/ktrade/en/)**.
 
-- **100% Pure-K, Zero `vendor/`**: All dependencies (`kgpui`, `gfx`, `ui`) are declared declaratively in [`k.kcl`](k.kcl) and pinned in [`k.lock`](k.lock) (`k audit` verified).
-- **Native GPU Chart Engine (`src/renderer/`)**:
-  - 5 compiled GLSL 450 shaders via `embed_shader` (SDF rounded quads/borders/gradients, analytical Gaussian box shadows, analytic per-vertex anti-aliased lines & circles, single-atlas TrueType glyph + RGBA8 raster textures, soft radial glow).
-  - **10 Price Styles**: Candles, Hollow Candles, Bars (OHLC), Line, Line with Markers, Step Line, Area, Baseline, Columns, Heikin-Ashi.
-  - **4 Scale Modes**: Linear, Logarithmic, Percentage (`%`), Indexed-to-100, with cursor-anchored zoom, inertia pan, auto-scale, and manual price-axis drag.
-  - **Multi-Pane & Multi-Chart Workspace**: 1×1 up to 4×4 (16 cells), draggable pane separators, draggable grid splitters (double-click to reset), synced crosshair/symbol/interval/range, and hover pane controls.
-  - **Sub-Millisecond Performance**: ~0.14 ms/frame on 10,000 bars in full workspace mode with 3-tier LOD (`make bench`).
-- **78 Built-in Indicators + Pure-K Pine-Subset Scripting (`src/core/indicators/`, `src/core/scripting/`)**:
-  - 8 classic TA categories (Built-ins, Averages, Bands, Oscillators, Trend, Volatility, Volume, Overlays) plus Volume histogram, VPVR (right-aligned volume profile + POC + 70% Value Area), and Compare overlay.
-  - Live Pine-subset evaluator (`indicator`, `plot`, `hline`, `ta.sma/ema/rma/wma/rsi/stdev/highest/lowest/crossover/crossunder`) with structured line-number diagnostics and transactional rollback.
-- **79 Drawing Tools, Polished Icon Popovers, Bar Replay & Liquidity Heatmap (`src/core/drawings/`, `src/ui/`, `src/core/replay/`, `src/core/heatmap/`)**:
-  - Complete 79-tool catalog across 6 groups (Trend/Lines, Fib/Gann, Patterns/Harmonics/Elliott, Shapes, Annotations, Measure/Position/OB/FVG/Liquidity), OHLC Weak/Strong magnet snapping, hit-testing, drag-to-move/anchor-drag, Undo/Redo history, and JSON round-trip persistence.
-  - Bespoke GPU vector icon library (`src/ui/icons.k`) with framed rounded-square icon badges, grouped flyout drawers, interactive favorite stars, and uniform popovers/modals across dark and light themes.
-  - Zero-leakage Bar-by-Bar Replay (`play/pause`, step back/forward, speed control) and GPU-rasterized Orderbook/Liquidity Heatmap (`Default`, `Inferno`, `Viridis`, `Plasma`).
-- **8-Language Internationalization (`src/core/i18n/`)**:
-  - Built-in support for **English**, **简体中文**, **繁體中文**, **日本語**, **한국어**, **Español**, **Français**, and **Deutsch** with full UTF-8 decoding, Latin-1 Supplement on Inter, and automatic system CJK TrueType fallback baked into the shared GPU font atlas.
-  - Switch live from the topbar language menu, Settings → Theme, or CLI `--lang <en|zh|zh-TW|ja|ko|es|fr|de>`.
-- **Live Exchange Feeds + Deterministic Offline Fixtures (`src/data/`)**:
-  - Live HTTPS providers over K stdlib `http.client` for **Binance Spot/US/Futures (`.P`)**, **Coinbase Exchange**, and **Hyperliquid Perps**, with live wall-clock bar countdown & periodic refresh.
-  - Deterministic multi-symbol fixture dataset (`BTCUSDT`, `BNBUSDT`, `ETHUSDT`, `HYPEUSDT.P`, `SOLUSDT`, `XRPUSDT`, `NVDA`, `AAPL`) for offline demos and reproducible visual regression audits.
-
-## Architecture
-
-| Module | Responsibility |
-| --- | --- |
-| [`src/core/model/`](src/core/model/) | OHLCV bar structures, series buffers, `IndicatorArena`, price styles, and scale state |
-| [`src/core/indicators/`](src/core/indicators/) | 78 built-in TA indicators across 8 categories + VPVR & Compare engines |
-| [`src/core/scripting/`](src/core/scripting/) | Pure-K Pine-subset lexer, parser, evaluator, and structured diagnostics |
-| [`src/core/drawings/`](src/core/drawings/) | 79 drawing tool definitions, OHLC magnet snapping, hit-testing, Undo/Redo, JSON codec |
-| [`src/core/replay/`](src/core/replay/) & [`src/core/heatmap/`](src/core/heatmap/) | Zero-leakage Bar Replay engine & GPU liquidity heatmap rasterizer |
-| [`src/core/i18n/`](src/core/i18n/) & [`src/core/theme/`](src/core/theme/) | 8-locale translation tables, UTF-8/CJK width metrics, dark/light semantic tokens |
-| [`src/renderer/`](src/renderer/) | GLSL 450 GPU backend, single-atlas font renderer, 3-tier LOD candle/line/VPVR/drawing painters |
-| [`src/ui/`](src/ui/) | Workspace controller, top/bottom/side chrome bars, GPU vector icon library, popovers & modals |
-| [`src/data/`](src/data/) | Live Binance / Coinbase / Hyperliquid HTTPS providers & deterministic demo fixtures |
-| [`website/`](website/) | Standalone Kense-style bilingual web showcase & pure-K non-blocking HTTP server ([`server.k`](website/server.k)) |
+![KTrade 2x2 multi-chart dark workspace](website/assets/screenshots/06_workspace_2x2.png)
 
 ## Quick Start
 
-Requires the [K](https://github.com/kense-labs/klang) compiler (`>= 0.8.3`).
+### Prerequisites
 
-```bash
-# Audit locked dependencies & typecheck (0 warnings)
-k audit
-make check
+- [K compiler](https://github.com/kense-labs/klang) `>= 0.8.3` (`curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | sh`)
+- `make` and a GPU backend supported by `k-gfx` (Metal on macOS, Vulkan on Linux, D3D12 on Windows)
 
-# Run all 6 pure-K test suites (core, renderer, indicators, drawings, UI E2E, live providers)
-make test
+### Clone and launch
 
-# Launch native interactive desktop app (deterministic demo mode)
+```sh
+git clone https://github.com/kense-labs/ktrade.git
+cd ktrade
+k install --locked
+
+# Launch native desktop app with deterministic offline demo data
 k task dev
-# With light theme or Chinese locale:
-k task dev -- --light --lang zh
 
-# Launch with live Binance / Coinbase / Hyperliquid market data
+# Launch with live Binance / Coinbase / Hyperliquid market feeds
 k task live
-# Or specify a symbol:
-k task live -- ETHUSDT
-
-# Render 12-scenario headless GPU showcase matrix & verify pixel parity
-make pixel-diff
-
-# Run 10,000-bar full-workspace GPU frame-time benchmark
-make bench
 ```
 
-## Interactive Website
+Pass any CLI flag through `k task`:
 
-Explore the live KTrade showcase online at **[https://kense-labs.github.io/ktrade/](https://kense-labs.github.io/ktrade/)** (English entry: **[https://kense-labs.github.io/ktrade/en/](https://kense-labs.github.io/ktrade/en/)**), or serve it locally with the built-in pure-K non-blocking HTTP server:
-
-```bash
-k task site
-# -> http://127.0.0.1:4173/
+```sh
+k task dev -- --light --lang zh     # Light theme + Simplified Chinese
+k task live -- ETHUSDT              # Live feed starting on ETHUSDT
+k task site                         # Serve standalone website at http://127.0.0.1:4173/
 ```
 
-## Screenshots
+## Verified GPU Benchmarks
+
+Reproduced via `make bench` (headless 1440×900 Metal GPU pipeline, Apple M6, `build/ktrade --bench`):
+
+| Scenario | Avg Frame Time | Vertices | Draw Ops | Notes |
+| :--- | ---: | ---: | ---: | :--- |
+| **1×1 · 10,000 bars** (500 visible + BB + Elder Ray + VPVR) | **0.15 ms** | 28,806 | 129 | Full indicator + volume profile |
+| **1×1 · ALL 10,000 bars visible** (extreme zoom-out) | **0.31 ms** | 76,986 | 130 | 3-tier candle/volume/line LOD |
+| **4×4 · 16-cell multi-chart workspace** | **0.21 ms** | 29,664 | 792 | Independent viewports + legends |
+
+## Capabilities
+
+| Domain | Included in KTrade |
+| :--- | :--- |
+| **GPU Chart Renderer** | 5 embedded GLSL 450 shaders (`embed_shader`): SDF rounded quads/borders/gradients, analytical Gaussian shadows, analytic per-vertex AA lines & circles, single-atlas TrueType + RGBA8 textures, radial glow |
+| **Price Styles (10)** | Candles, Hollow Candles, Bars (OHLC), Line, Line with Markers, Step Line, Area, Baseline, Columns, Heikin-Ashi |
+| **Scales & Workspace** | Linear, Logarithmic, Percentage (`%`), Indexed-to-100; cursor-anchored zoom, inertia pan, manual price-axis drag; `1×1`..`4×4` layouts with draggable splitters & crosshair/symbol/interval/range sync |
+| **Indicators (78 + VPVR)** | 8 categories (Built-ins, Averages, Bands, Oscillators, Trend, Volatility, Volume, Overlays), right-aligned VPVR with POC + 70% Value Area, and multi-symbol Compare overlay |
+| **Drawings (79 Tools)** | 6 groups (Lines/Channels/Pitchforks, Fib/Gann/OB/FVG/Liquidity, Patterns/Harmonics/Elliott, Shapes, Annotations, Measure/Position); Weak/Strong OHLC magnet, Undo/Redo, JSON round-trip, framed icon popovers & favorite stars |
+| **Replay & Heatmap** | Zero-leakage Bar-by-Bar Replay (`play/pause`, step back/forward, speed control) and GPU-rasterized Orderbook/Liquidity Heatmap (`Default`, `Inferno`, `Viridis`, `Plasma`) |
+| **Live Market Data** | Direct HTTPS providers over K stdlib `http.client` for **Binance** (Spot / US / Futures `.P`), **Coinbase Exchange**, and **Hyperliquid Perps**, plus deterministic multi-symbol offline fixtures |
+| **Internationalization (8)** | **English**, **简体中文**, **繁體中文**, **日本語**, **한국어**, **Español**, **Français**, **Deutsch** — full UTF-8 + system CJK TrueType fallback baked into the shared GPU font atlas |
+
+## Pine-Subset Scripting
+
+Open **Indicators → Pine Script** inside KTrade to evaluate custom indicators live with structured line-number diagnostics and transactional rollback:
+
+```pine
+indicator("Dual EMA Crossover", overlay=true)
+fast = ta.ema(close, 9)
+slow = ta.ema(close, 21)
+plot(fast, color=#22C55E, linewidth=2)
+plot(slow, color=#F59E0B, linewidth=2)
+hline(0, color=#64748B)
+```
+
+Supported built-ins: `indicator`, `plot`, `hline`, `ta.sma`, `ta.ema`, `ta.rma`, `ta.wma`, `ta.rsi`, `ta.stdev`, `ta.highest`, `ta.lowest`, `ta.crossover`, `ta.crossunder`.
+
+## CLI Options & Shortcuts
+
+<details>
+<summary><strong>CLI flags (<code>./build/ktrade</code>)</strong></summary>
+
+| Flag | Description |
+| :--- | :--- |
+| `--demo` | Launch interactive desktop window using deterministic fixture data (default) |
+| `--live [SYMBOL]` | Fetch live candles from Binance / Coinbase / Hyperliquid (optional starting symbol) |
+| `--light` | Start in Light theme (default is Dark `#151619`) |
+| `--lang <code>` | Set initial UI locale: `en`, `zh`, `zh-TW`, `ja`, `ko`, `es`, `fr`, `de` |
+| `--smoke` | Render one headless GPU frame and exit (`0` on success) |
+| `--bench` | Run the 3-workload 10,000-bar / 16-cell GPU benchmark |
+| `--dump-matrix <dir>` | Render all 12 headless showcase PNGs into `<dir>` |
+| `--screenshot <preset> <png>` | Capture a single headless preset (`workspace_2x2`, `drawings`, `indicators`, `settings`, `settings_symbol`, `drawing_flyout`, `price_styles_menu`, `timeframe_menu`, `context_menu`, `shortcuts_modal`, `lang_menu`) |
+
+</details>
+
+| Shortcut | Action | Shortcut | Action |
+| :--- | :--- | :--- | :--- |
+| `/` | Open Symbol Search | `Ctrl/Cmd + Z` | Undo Drawing |
+| `Alt + T` | Arm Trend Line | `Ctrl/Cmd + Y` | Redo Drawing |
+| `Alt + H` | Arm Horizontal Line | `L` | Toggle Logarithmic Scale |
+| `Alt + F` | Arm Fib Retracement | `R` | Toggle Bar Replay |
+| `Esc` | Cancel Tool / Close Modal | | |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Data["Data Layer\n(Binance · Coinbase · Hyperliquid\n+ Offline Fixtures)"] --> Core["Core Engine\n(OHLCV · 78 Indicators · Pine\n79 Drawings · Replay · Heatmap · i18n)"]
+    Core --> Renderer["GPU Renderer\n(Scene Graph · 3-Tier LOD\n5 GLSL 450 Shaders · Font Atlas)"]
+    UI["Workspace UI\n(Chrome Bars · Vector Icons\nPopovers · Modals · Hit Testing)"] <--> Core
+    UI --> Renderer
+    Renderer --> Host["KGPUI + k-gfx\n(Metal · Vulkan · D3D12)"]
+```
+
+| Directory | Responsibility |
+| :--- | :--- |
+| [`src/core/model/`](src/core/model/) | OHLCV bars, series buffers, `IndicatorArena`, price styles, and scale state |
+| [`src/core/indicators/`](src/core/indicators/) | 78 technical indicators across 8 categories + VPVR & Compare engines |
+| [`src/core/scripting/`](src/core/scripting/) | Pine-subset lexer, parser, evaluator, and structured error diagnostics |
+| [`src/core/drawings/`](src/core/drawings/) | 79 drawing definitions, OHLC magnet snapping, hit-testing, Undo/Redo, JSON codec |
+| [`src/core/replay/`](src/core/replay/) · [`src/core/heatmap/`](src/core/heatmap/) | Zero-leakage Bar Replay engine & GPU liquidity heatmap rasterizer |
+| [`src/core/i18n/`](src/core/i18n/) · [`src/core/theme/`](src/core/theme/) | 8-locale tables, UTF-8/CJK layout metrics, and dark/light semantic tokens |
+| [`src/renderer/`](src/renderer/) | GLSL 450 GPU backend, single-atlas font renderer, 3-tier LOD chart & drawing painters |
+| [`src/ui/`](src/ui/) | Workspace state/controller, chrome bars, pure-K vector icon library, popovers & modals |
+| [`src/data/`](src/data/) | Live exchange HTTPS clients & deterministic fixture dataset |
+| [`website/`](website/) | Standalone bilingual showcase site + pure-K non-blocking HTTP server ([`server.k`](website/server.k)) |
+
+All package dependencies (`kgpui`, `gfx`, `ui`) are declared in [`k.kcl`](k.kcl) and locked in [`k.lock`](k.lock).
+
+## Gallery
 
 | Dark Workspace | Light Theme |
 | :---: | :---: |
 | ![Dark Workspace](website/assets/screenshots/01_default_dark.png) | ![Light Theme](website/assets/screenshots/02_default_light.png) |
 
-| Indicators & VPVR | Indicator Picker |
+| Indicators & VPVR | Multi-Language Settings (简体中文) |
 | :---: | :---: |
-| ![Indicators & VPVR](website/assets/screenshots/04_indicators_vpvr.png) | ![Indicator Picker](website/assets/screenshots/10_indicator_picker.png) |
+| ![Indicators & VPVR](website/assets/screenshots/04_indicators_vpvr.png) | ![Chinese Settings](website/assets/screenshots/zh_settings.png) |
 
-| Drawings & Order Blocks | Multi-Language Settings (简体中文) |
-| :---: | :---: |
-| ![Drawings Showcase](website/assets/screenshots/05_drawings_showcase.png) | ![Chinese Settings](website/assets/screenshots/zh_settings.png) |
+## Scope & Verification
 
-## Assets & Licensing
+### Current scope & known limits
 
-Licensed under the [MIT License](LICENSE). Embedded fonts (`Inter` and `FiraCode`) are bundled under OFL-1.1 in `assets/fonts/`. Built for **Kense OS**.
+- **Market data**: Live feeds connect to public read-only exchange REST endpoints (no API keys required, no order placement / brokerage execution).
+- **Persistence**: Drawings serialize cleanly to/from JSON via the core codec; UI session preferences (favorite drawing stars, active layout, replay cursor) are currently in-memory per session.
+- **Standalone website**: [`website/server.k`](website/server.k) binds local loopback (`127.0.0.1:4173`) with a non-blocking `net::poll_read` connection pool; production static hosting is automated via [`.github/workflows/pages.yml`](.github/workflows/pages.yml).
+
+### Verification suite
+
+```sh
+k audit           # Verify locked dependency graph (k.kcl / k.lock)
+make check        # Static typecheck across desktop app & website server (0 warnings)
+make test         # Run all 6 pure-K test suites (core, renderer, indicators, drawings, UI E2E, live providers)
+make pixel-diff   # Render 12 headless GPU scenes & run visual parity checks
+make bench        # Reproduce 10,000-bar / 16-cell GPU frame-time metrics
+```
+
+## License
+
+Licensed under the [MIT License](LICENSE). Bundled fonts (`Inter` and `FiraCode` in [`assets/fonts/`](assets/fonts/)) are licensed under OFL-1.1. Built for **Kense OS**.
