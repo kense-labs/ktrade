@@ -87,10 +87,43 @@ fn test_tick_count_rounding() {
     assert(kt_format::tick_count_for_height(1600.0) == 16);
 }
 
+fn test_large_history_roundtrip() {
+    var store = kt_draw::DrawingStore { .. };
+    for i in 0..80 {
+        var item = kt_draw::Drawing { anchor_count: 1, .. };
+        item.anchors[0] = kt_draw::DrawingAnchor { time_ms: i * 1000, price: 10.0 + i };
+        assert(kt_draw::store_add(store, item) == i + 1);
+        assert(store.undo_stack.len == min(i + 1, kt_draw::MAX_HISTORY_STEPS));
+    }
+    for i in 0..32 {
+        assert(kt_draw::store_undo(store));
+        assert(store.items.len == 79 - i);
+        assert(store.items[78 - i].id == 79 - i);
+        assert(store.undo_stack.len + store.redo_stack.len == 32);
+    }
+    assert(!kt_draw::store_undo(store));
+    for i in 0..32 {
+        assert(kt_draw::store_redo(store));
+        assert(store.items.len == 49 + i);
+        assert(store.items[48 + i].anchors[0].time_ms == (48 + i) * 1000);
+        assert(store.undo_stack.len + store.redo_stack.len == 32);
+    }
+    assert(!kt_draw::store_redo(store));
+    assert(kt_draw::store_undo(store));
+    kt_draw::store_select(store, 5);
+    assert(kt_draw::store_remove(store, 5));
+    assert(store.items.len == 78 && store.redo_stack.len == 0);
+    assert(!kt_draw::store_redo(store));
+    assert(kt_draw::store_undo(store));
+    assert(store.items.len == 79 && store.items[4].id == 5);
+    assert(store.selected_id == 5 && store.items[4].selected);
+}
+
 fn main() {
+    test_large_history_roundtrip();
     test_tick_count_rounding();
     test_channel_byte();
     test_79_drawing_catalog_and_history();
     test_replay_and_heatmap();
-    write_stdout("drawings_replay_tests passed (4/4)\n");
+    write_stdout("drawings_replay_tests passed (5/5)\n");
 }

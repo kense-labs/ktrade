@@ -64,8 +64,8 @@ struct Drawing {
 }
 
 struct DrawingSnapshot {
-    items: Drawing[64] = [Drawing { .. }; 64],
     count: i64 = 0,
+    selected_id: i64 = 0,
 }
 
 root struct DrawingStore {
@@ -83,6 +83,8 @@ root struct DrawingStore {
     measure_armed:    bool = false,
     undo_stack:       DrawingSnapshot[>..] = [],
     redo_stack:       DrawingSnapshot[>..] = [],
+    undo_items:       Drawing[>..] = [],
+    redo_items:       Drawing[>..] = [],
     favorites:        u8[..32][>..] = [],
     revision:         i64 = 0,
 }
@@ -212,43 +214,51 @@ fn find_tool_spec(id: const u8[:]) -> DrawingToolSpec, bool {
 
 // ── Undo / Redo History & Store Operations ───────────────────────────────────
 
-fn store_capture_snapshot(st: const DrawingStore&) -> DrawingSnapshot {
-    var snap = DrawingSnapshot { .. };
-    let n = min(st.items.len, 64);
-    for i in 0..n { snap.items[i] = st.items[i]; }
-    snap.count = n;
-    snap
+// Store the complete payload of each snapshot contiguously. The limit
+// applies to history depth, independently of the number of drawings.
+fn push_history(stack: DrawingSnapshot[>..]&, payload: Drawing[>..]&,
+                items: const Drawing[:], selected_id: i64) {
+    if stack.len >= MAX_HISTORY_STEPS {
+        let discard = stack[0].count;
+        if discard > 0 {
+            for i in 0..(payload.len - discard) { payload[i] = payload[i + discard]; }
+            payload.resize(payload.len - discard);
+        }
+        for i in 0..(stack.len - 1) { stack[i] = stack[i + 1]; }
+        stack.resize(MAX_HISTORY_STEPS - 1);
+    }
+    payload.append(items);
+    stack.push(DrawingSnapshot { count: items.len, selected_id: selected_id });
+}
+
+fn pop_history(stack: DrawingSnapshot[>..]&, payload: Drawing[>..]&, items: Drawing[>..]&) -> i64 {
+    let snapshot = stack[stack.len - 1];
+    let start = payload.len - snapshot.count;
+    items.clear();
+    items.append(payload[start..]);
+    payload.resize(start);
+    stack.resize(stack.len - 1);
+    snapshot.selected_id
 }
 
 fn store_push_undo(st: DrawingStore&) {
-    if st.undo_stack.len >= MAX_HISTORY_STEPS {
-        for i in 0..(st.undo_stack.len - 1) {
-            st.undo_stack[i] = st.undo_stack[i + 1];
-        }
-        st.undo_stack.resize(MAX_HISTORY_STEPS - 1);
-    }
-    st.undo_stack.push(store_capture_snapshot(st));
+    push_history(st.undo_stack, st.undo_items, st.items[..], st.selected_id);
     st.redo_stack.clear();
+    st.redo_items.clear();
 }
 
 fn store_undo(st: DrawingStore&) -> bool {
     if st.undo_stack.len == 0 { return false; }
-    st.redo_stack.push(store_capture_snapshot(st));
-    let snap = st.undo_stack[st.undo_stack.len - 1];
-    st.undo_stack.resize(st.undo_stack.len - 1);
-    st.items.clear();
-    for i in 0..snap.count { st.items.push(snap.items[i]); }
+    push_history(st.redo_stack, st.redo_items, st.items[..], st.selected_id);
+    st.selected_id = pop_history(st.undo_stack, st.undo_items, st.items);
     st.revision += 1;
     true
 }
 
 fn store_redo(st: DrawingStore&) -> bool {
     if st.redo_stack.len == 0 { return false; }
-    st.undo_stack.push(store_capture_snapshot(st));
-    let snap = st.redo_stack[st.redo_stack.len - 1];
-    st.redo_stack.resize(st.redo_stack.len - 1);
-    st.items.clear();
-    for i in 0..snap.count { st.items.push(snap.items[i]); }
+    push_history(st.undo_stack, st.undo_items, st.items[..], st.selected_id);
+    st.selected_id = pop_history(st.redo_stack, st.redo_items, st.items);
     st.revision += 1;
     true
 }
