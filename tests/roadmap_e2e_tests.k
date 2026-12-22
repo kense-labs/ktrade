@@ -298,7 +298,68 @@ fn test_pine_inputs_and_strategy_backtest() {
     assert(arena.trades.len == saved_t);
 }
 
+fn check_packed_bars(app: const kt_ui::WorkspaceApp&) {
+    var raw: i64 = 0;
+    var disp: i64 = 0;
+    for i in 0..16 {
+        let cell = app.cells[i];
+        raw += cell.bars_len;
+        disp += cell.disp_len;
+        if cell.bars_len > 0 { assert(cell.bars_start + cell.bars_len <= app.raw_bars.len); }
+        if cell.disp_len > 0 { assert(cell.disp_start + cell.disp_len <= app.disp_bars.len); }
+        for j in 0..i {
+            let prev = app.cells[j];
+            if cell.bars_len > 0 && prev.bars_len > 0 {
+                assert(cell.bars_start + cell.bars_len <= prev.bars_start || prev.bars_start + prev.bars_len <= cell.bars_start);
+            }
+            if cell.disp_len > 0 && prev.disp_len > 0 {
+                assert(cell.disp_start + cell.disp_len <= prev.disp_start || prev.disp_start + prev.disp_len <= cell.disp_start);
+            }
+        }
+    }
+    assert(raw == app.raw_bars.len && disp == app.disp_bars.len);
+}
+
+fn test_compact_replay_and_stream_storage() {
+    var app = kt_ui::WorkspaceApp { .. };
+    var arena = kt_model::IndicatorArena { .. };
+    kt_ui::ws_init(app, arena, false);
+    let anchor = app.raw_bars[app.cells[2].bars_start].close;
+    let initial = app.raw_bars.len;
+    let cut_time = app.raw_bars[app.cells[0].bars_start + 100].time;
+    kt_replay::replay_enter(app.replay, app.cells[0].bars_len, 100);
+    kt_ui::ws_recompute_cell_indicators(app, arena, 0);
+    check_packed_bars(app);
+    for i in 0..100 {
+        let ci = (i % 2) as i32;
+        let cell = app.cells[ci];
+        var next = app.raw_bars[cell.bars_start + cell.bars_len - 1];
+        next.time += cell.interval_ms;
+        assert(kt_ui::ws_apply_live_kline(app, arena, ci, next));
+        assert(kt_replay::replay_step_forward(app.replay));
+        kt_ui::ws_recompute_cell_indicators(app, arena, 0);
+        check_packed_bars(app);
+        assert(kt_replay::replay_step_back(app.replay));
+        kt_ui::ws_recompute_cell_indicators(app, arena, 0);
+        assert(app.raw_bars.len == initial + i + 1);
+        assert(app.disp_bars[app.cells[0].disp_start + app.cells[0].disp_len - 1].time == cut_time);
+        assert(app.raw_bars[app.cells[2].bars_start].close == anchor);
+        check_packed_bars(app);
+    }
+    assert(kt_ui::ws_prepend_older_bars(app, arena, 0, 50) == 50);
+    assert(app.disp_bars[app.cells[0].disp_start + app.cells[0].disp_len - 1].time == cut_time);
+    check_packed_bars(app);
+    app.live_mode = true;
+    kt_ui::ws_load_cell_data(app, arena, 1, "NVDA", "1h");
+    check_packed_bars(app);
+    app.live_mode = false;
+    kt_ui::ws_load_cell_data(app, arena, 1, "ETHUSDT", "1h");
+    check_packed_bars(app);
+    assert(app.raw_bars[app.cells[2].bars_start].close == anchor);
+}
+
 fn main() {
+    test_compact_replay_and_stream_storage();
     test_atomic_persistence_roundtrip();
     test_feed_input_boundaries();
     test_ws_frame_and_scrollback_and_replay_isolation();

@@ -333,6 +333,49 @@ fn ws_hit_test(app: const WorkspaceApp&, mx: f32, my: f32) -> i64 {
     best
 }
 
+// Each bar buffer holds one contiguous span per non-empty cell. Move
+// the suffix in the safe direction and rebase the affected cells when
+// a span grows or shrinks. Empty spans always point to the start of the
+// buffer, so slicing them stays valid after unrelated cells shrink.
+fn resize_bar_slot(bars: kt_model::OHLCV[>..]&, cells: CellMeta[16]&, ci: i64,
+                   count: i64, display: bool) -> i64 {
+    let old = if display { cells[ci].disp_len } else { cells[ci].bars_len };
+    let start = if old == 0 { bars.len }
+                else if display { cells[ci].disp_start } else { cells[ci].bars_start };
+    let end = start + old;
+    let delta = count - old;
+    let size = bars.len;
+    if delta > 0 {
+        bars.resize(size + delta, kt_model::OHLCV { .. });
+        for k in 0..(size - end) {
+            let src = size - 1 - k;
+            bars[src + delta] = bars[src];
+        }
+    } else if delta < 0 {
+        for src in end..size { bars[src + delta] = bars[src]; }
+        bars.resize(size + delta);
+    }
+    if delta != 0 {
+        for i in 0..16 {
+            if i == ci { continue; }
+            if display {
+                if cells[i].disp_len > 0 && cells[i].disp_start >= end { cells[i].disp_start += delta; }
+            } else {
+                if cells[i].bars_len > 0 && cells[i].bars_start >= end { cells[i].bars_start += delta; }
+            }
+        }
+    }
+    let offset = if count == 0 { 0 } else { start };
+    if display {
+        cells[ci].disp_start = offset;
+        cells[ci].disp_len = count;
+    } else {
+        cells[ci].bars_start = offset;
+        cells[ci].bars_len = count;
+    }
+    offset
+}
+
 // Recompute all cell display bars & evaluate all attached indicators cleanly into ind_arena
 fn ws_recompute_cell_indicators(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena&, cell_idx: i32) {
     // Rebuild display bars for cell_idx
@@ -344,16 +387,11 @@ fn ws_recompute_cell_indicators(app: WorkspaceApp&, ind_arena: kt_model::Indicat
         raw_all
     };
 
-    // Transform into disp_bars slice (in place if lengths match, else append)
+    // Transform only the visible slice, including the replay cutoff.
     var tmp_disp: kt_model::OHLCV[>..] = [];
     kt_styles::resolve_display_bars(cell.price_style, raw_eff, tmp_disp);
-    if tmp_disp.len == cell.disp_len && cell.disp_start + cell.disp_len <= app.disp_bars.len {
-        for i in 0..tmp_disp.len { app.disp_bars[cell.disp_start + i] = tmp_disp[i]; }
-    } else {
-        app.cells[cell_idx].disp_start = app.disp_bars.len;
-        app.cells[cell_idx].disp_len = tmp_disp.len;
-        for b in tmp_disp { app.disp_bars.push(b); }
-    }
+    let dest = resize_bar_slot(app.disp_bars, app.cells, cell_idx, tmp_disp.len, true);
+    for i in 0..tmp_disp.len { app.disp_bars[dest + i] = tmp_disp[i]; }
 
     // Re-evaluate all indicators across cells into persistent ind_arena (zero per-frame recomputation!)
     app.cells[cell_idx].vpvr_cache.valid = false;
@@ -391,26 +429,8 @@ fn ws_load_cell_data(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena&, c
     if same_market && fetched.len == 0 { return; }
     if !same_market && app.replay.active && cell_idx == app.active_cell { kt_replay::replay_exit(app.replay); }
 
-    // Reuse existing bar slot in-place when length fits -> zero memory growth across 24/7 live polling!
-    if fetched.len > 0 && fetched.len <= app.cells[cell_idx].bars_len && app.cells[cell_idx].bars_start + fetched.len <= app.raw_bars.len {
-        let bs = app.cells[cell_idx].bars_start;
-        for i in 0..fetched.len { app.raw_bars[bs + i] = fetched[i]; }
-        app.cells[cell_idx].bars_len = fetched.len;
-    } else {
-        app.cells[cell_idx].bars_start = app.raw_bars.len;
-        app.cells[cell_idx].bars_len = fetched.len;
-        for b in fetched { app.raw_bars.push(b); }
-    }
-
-    if fetched.len > 0 && fetched.len <= app.cells[cell_idx].disp_len && app.cells[cell_idx].disp_start + fetched.len <= app.disp_bars.len {
-        let ds = app.cells[cell_idx].disp_start;
-        for i in 0..fetched.len { app.disp_bars[ds + i] = fetched[i]; }
-        app.cells[cell_idx].disp_len = fetched.len;
-    } else {
-        app.cells[cell_idx].disp_start = app.disp_bars.len;
-        app.cells[cell_idx].disp_len = fetched.len;
-        for b in fetched { app.disp_bars.push(b); }
-    }
+    let dest = resize_bar_slot(app.raw_bars, app.cells, cell_idx, fetched.len, false);
+    for i in 0..fetched.len { app.raw_bars[dest + i] = fetched[i]; }
 
     // Keep Watchlist price & change synced whenever cell bars refresh (demo or live)
     if fetched.len > 0 {
@@ -741,10 +761,8 @@ fn ws_prepend_older_bars(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena
     kt_data::bar_store_set(store, app.raw_bars[app.cells[ci].bars_start..(app.cells[ci].bars_start + old_len)]);
     let added = kt_data::bar_store_prepend(store, older[..]);
     if added > 0 {
-        let new_start = app.raw_bars.len;
-        for b in store.bars { app.raw_bars.push(b); }
-        app.cells[ci].bars_start = new_start;
-        app.cells[ci].bars_len   = store.bars.len;
+        let dest = resize_bar_slot(app.raw_bars, app.cells, ci, store.bars.len, false);
+        for i in 0..store.bars.len { app.raw_bars[dest + i] = store.bars[i]; }
         app.cells[ci].interval_ms = store.interval_ms;
         if app.replay.active && ci == app.active_cell {
             app.replay.total_bars = store.bars.len;
@@ -769,16 +787,8 @@ fn ws_apply_live_kline(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena&,
     if bar.time == last_t {
         app.raw_bars[last_idx] = bar;
     } else {
-        // Append new candle into contiguous slice
-        if start + cur_len == app.raw_bars.len {
-            app.raw_bars.push(bar);
-        } else {
-            let new_start = app.raw_bars.len;
-            for k in 0..cur_len { app.raw_bars.push(app.raw_bars[start + k]); }
-            app.raw_bars.push(bar);
-            app.cells[ci].bars_start = new_start;
-        }
-        app.cells[ci].bars_len = cur_len + 1;
+        let dest = resize_bar_slot(app.raw_bars, app.cells, ci, cur_len + 1, false);
+        app.raw_bars[dest + cur_len] = bar;
         if app.replay.active && ci == app.active_cell {
             app.replay.total_bars = app.cells[ci].bars_len;
         }
