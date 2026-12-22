@@ -106,6 +106,15 @@ plot((ta.ema(close, 10) + ta.sma(close, 30)) / 2, title="Mid", color=#38c0fd, li
     assert(!err_diag.ok);
     assert(err_diag.line_num == 1);
     assert(arena.series.len == before_ser);
+    let before_pts = arena.points.len;
+    let exprs = ["ta.sma(close, 1.25)", "ta.atr(1.5)", "ta.wma(close, 999999999999999999999)", "ta.ema(close, 0)", "ta.ema(close, -5)"];
+    for i in 0..exprs.len {
+        let expr = exprs[i];
+        let broken = str("plot(close)\nplot(", expr, ")");
+        let rejected = kt_script::run_pine_script(broken, bars[..], inst, arena);
+        assert(!rejected.ok && rejected.line_num == 2);
+        assert(arena.series.len == before_ser && arena.points.len == before_pts);
+    }
 }
 
 fn main() {

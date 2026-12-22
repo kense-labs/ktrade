@@ -129,7 +129,7 @@ fn parse_simple_f64(s: const u8[:]) -> f64, bool {
             i += 1;
         }
     }
-    if !has_d || i != t.len { return 0.0, false; }
+    if !has_d || i != t.len || !is_finite(val) { return 0.0, false; }
     return if neg { -val } else { val }, true;
 }
 
@@ -142,6 +142,14 @@ fn eval_scalar_const(s: const u8[:], env: const PineEnv&) -> f64, bool {
         return env.vars[vi].scalar, true;
     }
     return 0.0, false;
+}
+
+// TA periods are positive integers. A signed 32-bit limit keeps the WMA
+// denominator p * (p + 1) representable before conversion to floating point.
+fn eval_period(s: const u8[:], env: const PineEnv&) -> i64, bool {
+    let p, ok = eval_scalar_const(s, env);
+    if !ok || !is_finite(p) || p < 1.0 || p > 2147483647.0 || floor(p) != p { return 0, false; }
+    return p as i64, true;
 }
 
 fn hex_nibble(c: u8) -> i64 {
@@ -332,11 +340,11 @@ recursive fn eval_pine_expr(expr: const u8[:], bars: const kt_model::OHLCV[:], e
             return off, true;
         }
         if fname == "atr" {
-            let p_f, pok = eval_scalar_const(args_s, env);
+            let per, pok = eval_period(args_s, env);
             if !pok { return 0, false; }
             let off = pool.len;
             pool.resize(off + n, 0.0);
-            eval_ta_atr_into(bars, max(1, p_f as i64), pool, off);
+            eval_ta_atr_into(bars, per, pool, off);
             return off, true;
         }
         let comma = find_char_outside_parens(args_s, ',', 0);
@@ -364,9 +372,8 @@ recursive fn eval_pine_expr(expr: const u8[:], bars: const kt_model::OHLCV[:], e
             pool.resize(b_off);
             return a_off, true;
         }
-        let p_f, pok = eval_scalar_const(args_s[(comma + 1)..args_s.len], env);
+        let per, pok = eval_period(args_s[(comma + 1)..args_s.len], env);
         if !pok { return 0, false; }
-        let per = max(1, p_f as i64);
         let s_off, s_ok = eval_pine_expr(args_s[0..comma], bars, env, pool, depth_rem - 1);
         if !s_ok { return 0, false; }
         let ok = apply_ta_unary_in_place(fname, per, pool, s_off, n);
@@ -723,7 +730,7 @@ fn run_pine_script_full(
                         let cm = find_char_outside_parens(inner, ',', 0);
                         let v_s = if cm >= 0 { inner[0..cm] } else { inner };
                         let def_v, dok = parse_simple_f64(v_s);
-                        if !dok {
+                        if !dok || (is_int && floor(def_v) != def_v) {
                             arena.series.resize(saved_ser); arena.points.resize(saved_pts); arena.levels.resize(saved_lvl); arena.trades.resize(saved_trd);
                             var d = ScriptDiag { ok: false, line_num: line_num, .. };
                             d.message.append("invalid input default value");
