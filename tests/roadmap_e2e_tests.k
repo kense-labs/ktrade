@@ -72,6 +72,26 @@ fn test_atomic_persistence_roundtrip() {
     let _ = delete_file(bad_path);
 }
 
+fn test_feed_input_boundaries() {
+    let valid = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: WebSocket\r\nConnection: keep-alive, Upgrade\r\nSec-WebSocket-Accept: proof\r\n\r\n";
+    assert(kt_data::ws_valid_upgrade(valid, "proof"));
+    assert(!kt_data::ws_valid_upgrade(valid, "pro"));
+    assert(!kt_data::ws_valid_upgrade("HTTP/1.1 401 Unauthorized\r\nX-Status: 101 \r\nX-Accept: proof\r\n\r\n", "proof"));
+    assert(!kt_data::ws_valid_upgrade("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: bad\r\nSec-WebSocket-Accept: proof\r\n\r\n", "proof"));
+    let _, large = kt_data::parse_i64_span("99999999999999999999999");
+    let _, exp = kt_data::parse_f64_span("4e99999999999999999999999");
+    let _, trailing = kt_data::parse_f64_span("123.45invalid");
+    assert(!large && !exp && !trailing);
+    var bars: kt_model::OHLCV[>..] = [];
+    var err: u8[>..] = [];
+    assert(!kt_data::fetch_binance_bars("BTCUSDT&limit=1", "1h", 10, bars, err));
+    assert(!kt_data::fetch_coinbase_bars("../BTC", "1h", bars, err));
+    assert(!kt_data::fetch_hyperliquid_bars("BTC\"-", "1h", 10, bars, err));
+    assert(!kt_data::parse_binance_klines("[[1000,5,1,2,3,4]]", bars));
+    assert(!kt_data::parse_coinbase_candles("[[9223372036854775807,1,3,2,2,5]]", bars));
+    assert(!kt_data::parse_hyperliquid_candles("[{\"t\":1,\"c\":3}]", bars));
+}
+
 fn test_ws_frame_and_scrollback_and_replay_isolation() {
     // 1. RFC 6455 WS frame encode/decode + Binance kline payload parser
     let payload = "{\"e\":\"kline\",\"E\":1700000100000,\"s\":\"BTCUSDT\",\"k\":{\"t\":1700000000000,\"T\":1700003599999,\"o\":\"64000.50\",\"h\":\"64500.00\",\"l\":\"63900.25\",\"c\":\"64320.75\",\"v\":\"812.40\",\"x\":true}}";
@@ -237,6 +257,7 @@ fn test_pine_inputs_and_strategy_backtest() {
 
 fn main() {
     test_atomic_persistence_roundtrip();
+    test_feed_input_boundaries();
     test_ws_frame_and_scrollback_and_replay_isolation();
     test_indicator_settings_and_drawing_inline_text_and_custom_tf();
     test_pine_inputs_and_strategy_backtest();

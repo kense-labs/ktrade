@@ -42,15 +42,17 @@ fn parse_f64_span(s: const u8[:]) -> f64, bool {
         var eneg = false;
         if i < s.len && s[i] == '-' { eneg = true; i += 1; }
         else if i < s.len && s[i] == '+' { i += 1; }
+        if i >= s.len || !ascii::is_digit(s[i]) { return 0.0, false; }
         var exp_v: i64 = 0;
         while i < s.len && s[i] >= '0' && s[i] <= '9' {
             exp_v = exp_v * 10 + ((s[i] - '0'));
+            if exp_v > 308 { return 0.0, false; }
             i += 1;
         }
         if eneg { exp_v = -exp_v; }
         val *= pow(10.0, exp_v as f64);
     }
-    if !has_dig { return 0.0, false; }
+    if !has_dig || i != s.len || !(val < 1e300) { return 0.0, false; }
     return if neg { -val } else { val }, true;
 }
 
@@ -63,12 +65,28 @@ fn parse_i64_span(s: const u8[:]) -> i64, bool {
     var v: i64 = 0;
     var has_dig = false;
     while i < s.len && s[i] >= '0' && s[i] <= '9' {
-        v = v * 10 + ((s[i] - '0'));
+        let digit: i64 = s[i] - '0';
+        if v > (9223372036854775807 - digit) / 10 { return 0, false; }
+        v = v * 10 + digit;
         has_dig = true;
         i += 1;
     }
-    if !has_dig { return 0, false; }
+    if !has_dig || i != s.len { return 0, false; }
     return if neg { -v } else { v }, true;
+}
+
+fn valid_instrument(symbol: const u8[:]) -> bool {
+    if symbol.len == 0 || symbol.len > 32 || !ascii::is_alnum(symbol[0]) { return false; }
+    for b in symbol {
+        if !ascii::is_alnum(b) && b != '-' && b != '_' && b != '.' { return false; }
+    }
+    true
+}
+
+fn valid_candle(b: kt_model::OHLCV) -> bool {
+    b.time > 0 && b.low > 0.0 && b.high < 1e300 &&
+    b.open >= b.low && b.open <= b.high && b.close >= b.low && b.close <= b.high &&
+    b.volume >= 0.0 && b.volume < 1e300
 }
 
 fn http_fetch(method: const u8[:], url: const u8[:], body: const u8[:], out: u8[>..]&, err: u8[>..]&) -> bool {
@@ -150,99 +168,58 @@ fn parse_binance_klines(raw: const u8[:], out: kt_model::OHLCV[>..]&) -> bool {
         }
         if i < n && raw[i] == ']' { i += 1; }
         if ok_row && fidx >= 6 && fields_t > 0 {
-            out.push(kt_model::OHLCV {
+            let candle = kt_model::OHLCV {
                 time:   fields_t,
                 open:   vals[0],
                 high:   vals[1],
                 low:    vals[2],
                 close:  vals[3],
                 volume: vals[4],
-            });
+            };
+            if valid_candle(candle) && (out.len == 0 || candle.time > out[out.len - 1].time) {
+                out.push(candle);
+            }
         }
     }
     out.len > 0
 }
 
-// Fetch live klines from Binance Spot (with Binance.US fallback) or Futures (.P)
-fn fetch_binance_bars(symbol: const u8[:], tf: const u8[:], limit: i64, out: kt_model::OHLCV[>..]&, err: u8[>..]&) -> bool {
-    let lim = clamp(limit, 10, 1000);
-    let interval = kt_model::binance_interval(tf);
-    let is_futures = ends_with(symbol, ".P");
-    let api_sym: const u8[:] = if is_futures { symbol[0..(symbol.len - 2)] } else { symbol };
-
+// Use the same public market-data origin for the initial spot window,
+// historical pages and streamed updates. Keep futures on their own venue.
+fn fetch_binance_window(symbol: const u8[:], tf: const u8[:], end_ms: i64, limit: i64, out: kt_model::OHLCV[>..]&, err: u8[>..]&) -> bool {
+    out.clear();
+    err.clear();
+    if !valid_instrument(symbol) { err.append("invalid symbol"); return false; }
+    let futures = ends_with(symbol, ".P");
+    let ticker = if futures { symbol[..symbol.len - 2] } else { symbol };
     var url: u8[>..] = [];
-    if is_futures {
-        url.append("https://fapi.binance.com/fapi/v1/klines?symbol=");
-    } else {
-        url.append("https://api.binance.com/api/v3/klines?symbol=");
-    }
-    url.append(api_sym);
+    if futures { url.append("https://fapi.binance.com/fapi/v1/klines?symbol="); }
+    else { url.append("https://data-api.binance.vision/api/v3/klines?symbol="); }
+    url.append(ticker);
     url.append("&interval=");
-    url.append(interval);
+    url.append(kt_model::binance_interval(tf));
+    if end_ms > 0 {
+        url.append("&endTime=");
+        format(url, end_ms - 1);
+    }
     url.append("&limit=");
-    format(url, lim);
-
+    format(url, limit);
     var body: u8[>..] = [];
-    if http_fetch("GET", url[..], "", body, err) {
-        if parse_binance_klines(body[..], out) { return true; }
+    if !http_fetch("GET", url[..], "", body, err) { return false; }
+    if !parse_binance_klines(body[..], out) {
+        err.append("no valid Binance candles");
+        return false;
     }
-    // Fallback to api.binance.us for US-restricted IPs
-    if !is_futures {
-        url.clear();
-        url.append("https://api.binance.us/api/v3/klines?symbol=");
-        url.append(api_sym);
-        url.append("&interval=");
-        url.append(interval);
-        url.append("&limit=");
-        format(url, lim);
-        if http_fetch("GET", url[..], "", body, err) {
-            if parse_binance_klines(body[..], out) { return true; }
-        }
-    }
-    false
+    true
 }
 
-// Fetch historical Binance klines strictly before `end_time_ms` (infinite scrollback pagination)
+fn fetch_binance_bars(symbol: const u8[:], tf: const u8[:], limit: i64, out: kt_model::OHLCV[>..]&, err: u8[>..]&) -> bool {
+    fetch_binance_window(symbol, tf, 0, clamp(limit, 10, 1000), out, err)
+}
+
 fn fetch_binance_bars_before(symbol: const u8[:], tf: const u8[:], end_time_ms: i64, limit: i64, out: kt_model::OHLCV[>..]&, err: u8[>..]&) -> bool {
     if end_time_ms <= 0 { return false; }
-    let lim = clamp(limit, 10, 500);
-    let interval = kt_model::binance_interval(tf);
-    let is_futures = ends_with(symbol, ".P");
-    let api_sym: const u8[:] = if is_futures { symbol[0..(symbol.len - 2)] } else { symbol };
-
-    var url: u8[>..] = [];
-    if is_futures {
-        url.append("https://fapi.binance.com/fapi/v1/klines?symbol=");
-    } else {
-        url.append("https://api.binance.com/api/v3/klines?symbol=");
-    }
-    url.append(api_sym);
-    url.append("&interval=");
-    url.append(interval);
-    url.append("&endTime=");
-    format(url, end_time_ms - 1);
-    url.append("&limit=");
-    format(url, lim);
-
-    var body: u8[>..] = [];
-    if http_fetch("GET", url[..], "", body, err) {
-        if parse_binance_klines(body[..], out) { return true; }
-    }
-    if !is_futures {
-        url.clear();
-        url.append("https://api.binance.us/api/v3/klines?symbol=");
-        url.append(api_sym);
-        url.append("&interval=");
-        url.append(interval);
-        url.append("&endTime=");
-        format(url, end_time_ms - 1);
-        url.append("&limit=");
-        format(url, lim);
-        if http_fetch("GET", url[..], "", body, err) {
-            if parse_binance_klines(body[..], out) { return true; }
-        }
-    }
-    false
+    fetch_binance_window(symbol, tf, end_time_ms, clamp(limit, 10, 500), out, err)
 }
 
 // Parse Coinbase candles JSON: [[time_sec, low, high, open, close, volume], ...] (descending!)
@@ -258,6 +235,7 @@ fn parse_coinbase_candles(raw: const u8[:], out: kt_model::OHLCV[>..]&) -> bool 
         if i >= n || raw[i] == ']' { break; }
         i += 1;
         var t_sec: i64 = 0;
+        var ok_row = true;
         var nums: f64[5] = [0.0; 5]; // low, high, open, close, vol
         var fidx: i64 = 0;
         while i < n && raw[i] != ']' {
@@ -269,21 +247,23 @@ fn parse_coinbase_candles(raw: const u8[:], out: kt_model::OHLCV[>..]&) -> bool 
                 let iv, _ = parse_i64_span(raw[st..i]);
                 t_sec = iv;
             } else if fidx >= 1 && fidx <= 5 {
-                let fv, _ = parse_f64_span(raw[st..i]);
+                let fv, valid = parse_f64_span(raw[st..i]);
+                if !valid { ok_row = false; }
                 nums[fidx - 1] = fv;
             }
             fidx += 1;
         }
         if i < n && raw[i] == ']' { i += 1; }
-        if fidx >= 6 && t_sec > 0 {
-            tmp.push(kt_model::OHLCV {
+        if ok_row && fidx >= 6 && t_sec > 0 && t_sec <= 9223372036854775 {
+            let candle = kt_model::OHLCV {
                 time:   t_sec * 1000,
                 open:   nums[2],
                 high:   nums[1],
                 low:    nums[0],
                 close:  nums[3],
                 volume: nums[4],
-            });
+            };
+            if valid_candle(candle) { tmp.push(candle); }
         }
     }
     // Reverse to ascending order via BarStore sort/dedupe
@@ -295,6 +275,9 @@ fn parse_coinbase_candles(raw: const u8[:], out: kt_model::OHLCV[>..]&) -> bool 
 }
 
 fn fetch_coinbase_bars(symbol: const u8[:], tf: const u8[:], out: kt_model::OHLCV[>..]&, err: u8[>..]&) -> bool {
+    out.clear();
+    err.clear();
+    if !valid_instrument(symbol) { err.append("invalid symbol"); return false; }
     let raw_sec = kt_model::timeframe_ms(tf) / 1000;
     // Coinbase granularity must be one of 60, 300, 900, 3600, 21600, 86400
     let gran: i64 = if raw_sec <= 60 { 60 }
@@ -383,12 +366,18 @@ fn parse_hyperliquid_candles(raw: const u8[:], out: kt_model::OHLCV[>..]&) -> bo
         let tv, tok = parse_i64_span(fld[..]);
         if !tok { continue; }
         b.time = tv;
-        if extract_json_field(obj, "o", fld) { let v, _ = parse_f64_span(fld[..]); b.open = v; }
-        if extract_json_field(obj, "h", fld) { let v, _ = parse_f64_span(fld[..]); b.high = v; }
-        if extract_json_field(obj, "l", fld) { let v, _ = parse_f64_span(fld[..]); b.low = v; }
-        if extract_json_field(obj, "c", fld) { let v, _ = parse_f64_span(fld[..]); b.close = v; }
-        if extract_json_field(obj, "v", fld) { let v, _ = parse_f64_span(fld[..]); b.volume = v; }
-        if b.time > 0 && b.close > 0.0 {
+        var values: f64[5] = [0.0; 5];
+        let keys: (const u8[:])[5] = ["o", "h", "l", "c", "v"];
+        var valid = true;
+        for j in 0..5 {
+            if !extract_json_field(obj, keys[j], fld) { valid = false; break; }
+            let v, ok = parse_f64_span(fld[..]);
+            if !ok { valid = false; break; }
+            values[j] = v;
+        }
+        if !valid { continue; }
+        b.open = values[0]; b.high = values[1]; b.low = values[2]; b.close = values[3]; b.volume = values[4];
+        if valid_candle(b) && (out.len == 0 || b.time > out[out.len - 1].time) {
             out.push(b);
         }
     }
@@ -396,6 +385,9 @@ fn parse_hyperliquid_candles(raw: const u8[:], out: kt_model::OHLCV[>..]&) -> bo
 }
 
 fn fetch_hyperliquid_bars(symbol: const u8[:], tf: const u8[:], count: i64, out: kt_model::OHLCV[>..]&, err: u8[>..]&) -> bool {
+    out.clear();
+    err.clear();
+    if !valid_instrument(symbol) { err.append("invalid symbol"); return false; }
     let interval = kt_model::binance_interval(tf);
     let step_ms = kt_model::timeframe_ms(tf);
     let now_ms = time::wall_ns() / 1000000;
