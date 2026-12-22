@@ -5,6 +5,7 @@
 namespace kt_data;
 
 import std;
+import json;
 import math;
 import net;
 import os;
@@ -13,6 +14,9 @@ import tls;
 import net.ws;
 import src.core.model.ohlcv;
 import .live_providers;
+
+const MAX_WS_FRAME_BYTES: i64 = 262144;
+const MAX_WS_BUFFER_BYTES: i64 = MAX_WS_FRAME_BYTES + 14;
 
 root struct WsKlineStream {
     sock:        i64 = -1,
@@ -50,19 +54,18 @@ fn ws_stream_close(st: WsKlineStream&) {
     st.recv_buf.clear();
 }
 
-fn append_lower_ascii(out: u8[>..]&, s: const u8[:]) {
-    for ch in s {
-        if ch >= 'A' && ch <= 'Z' { out.push(ch + 32); }
-        else { out.push(ch); }
-    }
+fn ws_lower(b: u8) -> u8 {
+    if b >= 'A' && b <= 'Z' { b + 32 } else { b }
 }
 
-fn ws_field_eq(value: const u8[:], lowercase: const u8[:]) -> bool {
-    if value.len != lowercase.len { return false; }
+fn append_lower_ascii(out: u8[>..]&, s: const u8[:]) {
+    for ch in s { out.push(ws_lower(ch)); }
+}
+
+fn ws_field_eq(value: const u8[:], expected: const u8[:]) -> bool {
+    if value.len != expected.len { return false; }
     for i in 0..value.len {
-        let b = value[i];
-        let folded = if b >= 'A' && b <= 'Z' { b + 32 } else { b };
-        if folded != lowercase[i] { return false; }
+        if ws_lower(value[i]) != ws_lower(expected[i]) { return false; }
     }
     true
 }
@@ -143,7 +146,8 @@ fn ws_stream_connect(st: WsKlineStream&, symbol: const u8[:], tf: const u8[:]) -
     if !random_bytes(nonce[..]) { return false; }
     let host: const u8[:] = if is_futures { "fstream.binance.com" } else { "data-stream.binance.vision" };
     let port: i32 = 443;
-    let interval = kt_model::binance_interval(tf);
+    let interval = kt_model::binance_interval(tf, is_futures);
+    if interval.len == 0 { return false; }
 
     let sock = net::connect_tcp(host, port, 4000);
     if sock < 0 { return false; }
@@ -214,45 +218,44 @@ fn ws_stream_connect(st: WsKlineStream&, symbol: const u8[:], tf: const u8[:]) -
     true
 }
 
-// Parse Binance kline WebSocket JSON payload:
-// {"e":"kline","k":{"t":1700000000000,"o":"62000.5","h":"62500.0","l":"61900.0","c":"62300.0","v":"123.45","x":false}}
-fn parse_binance_ws_kline(payload: const u8[:], bar_out: kt_model::OHLCV&, is_closed_out: bool&) -> bool {
-    is_closed_out = false;
-    // Locate nested `"k":{` object
-    var kpos: i64 = -1;
-    if payload.len >= 5 {
-        for i in 0..(payload.len - 4) {
-            if payload[i] == '"' && payload[i + 1] == 'k' && payload[i + 2] == '"' && payload[i + 3] == ':' && payload[i + 4] == '{' {
-                kpos = i + 4;
-                break;
-            }
-        }
-    }
-    if kpos < 0 { return false; }
-    let sub = payload[kpos..payload.len];
-    var v: u8[>..] = [];
-    if !extract_json_field(sub, "t", v) { return false; }
-    let t_ms, tok = parse_i64_span(v[..]);
-    if !tok || t_ms <= 0 { return false; }
+fn read_ws_decimal(node: json::Node?, key: const u8[:]) -> f64, bool {
+    let value, ok = json::as_string(json::member(node, key));
+    if !ok { return 0.0, false; }
+    parse_f64_span(value)
+}
 
-    if !extract_json_field(sub, "o", v) { return false; }
-    let o, ook = parse_f64_span(v[..]);
-    if !extract_json_field(sub, "h", v) { return false; }
-    let h, hok = parse_f64_span(v[..]);
-    if !extract_json_field(sub, "l", v) { return false; }
-    let l, lok = parse_f64_span(v[..]);
-    if !extract_json_field(sub, "c", v) { return false; }
-    let c, cok = parse_f64_span(v[..]);
-    if !extract_json_field(sub, "v", v) { return false; }
-    let vol, vok = parse_f64_span(v[..]);
-    if !ook || !hok || !lok || !cok || !vok { return false; }
-
-    if extract_json_field(sub, "x", v) {
-        if v.len >= 4 && v[0..4] == "true" { is_closed_out = true; }
+// Read the candle only from the nested kline object. A live subscription
+// also requires matching envelope and candle symbols and the exact interval.
+fn parse_binance_ws_kline(payload: const u8[:], bar_out: kt_model::OHLCV&, is_closed_out: bool&,
+                           symbol: const u8[:] = "", interval: const u8[:] = "") -> bool {
+    var nodes: json::Node[>..] = [];
+    var decoded: u8[>..] = [];
+    let root, _ = json::parse(payload, nodes, decoded);
+    guard root else { return false; }
+    let event, event_ok = json::as_string(json::member(root, "e"));
+    if !event_ok || event != "kline" { return false; }
+    let kline = json::member(root, "k");
+    guard kline else { return false; }
+    if symbol.len > 0 {
+        let ticker = if ends_with(symbol, ".P") { symbol[..symbol.len - 2] } else { symbol };
+        let outer, outer_ok = json::as_string(json::member(root, "s"));
+        let inner, inner_ok = json::as_string(json::member(kline, "s"));
+        let period, period_ok = json::as_string(json::member(kline, "i"));
+        if !outer_ok || !inner_ok || !period_ok || period != interval || interval.len == 0 ||
+           !ws_field_eq(outer, ticker) || !ws_field_eq(inner, ticker) { return false; }
     }
-    let b = kt_model::OHLCV { time: t_ms, open: o, high: h, low: l, close: c, volume: vol };
+    let t, tok = json::as_i64(json::member(kline, "t"));
+    let closed, xok = json::as_bool(json::member(kline, "x"));
+    let o, ook = read_ws_decimal(kline, "o");
+    let h, hok = read_ws_decimal(kline, "h");
+    let l, lok = read_ws_decimal(kline, "l");
+    let c, cok = read_ws_decimal(kline, "c");
+    let vol, vok = read_ws_decimal(kline, "v");
+    if !tok || !xok || !ook || !hok || !lok || !cok || !vok { return false; }
+    let b = kt_model::OHLCV { time: t, open: o, high: h, low: l, close: c, volume: vol };
     if !valid_candle(b) { return false; }
     bar_out = b;
+    is_closed_out = closed;
     true
 }
 
@@ -263,8 +266,9 @@ fn ws_stream_poll(st: WsKlineStream&, bar_out: kt_model::OHLCV&, is_closed_out: 
 
     // Non-blocking read of any buffered/ready bytes
     let events: i32 = if st.want_write { 2 } else { 1 };
-    if tls::pending(st.tls_conn) > 0 || net::poll_multi(st.sock, events, 0, 0, 0) > 0 {
-        let rn = tls::read_some(st.tls_conn, st.recv_buf, 16384);
+    let room = MAX_WS_BUFFER_BYTES - st.recv_buf.len;
+    if room > 0 && (tls::pending(st.tls_conn) > 0 || net::poll_multi(st.sock, events, 0, 0, 0) > 0) {
+        let rn = tls::read_some(st.tls_conn, st.recv_buf, min(16384, room));
         st.want_write = rn == -3;
         if rn <= 0 && rn != -2 && rn != -3 {
             ws_stream_close(st);
@@ -274,8 +278,11 @@ fn ws_stream_poll(st: WsKlineStream&, bar_out: kt_model::OHLCV&, is_closed_out: 
 
     var frame = ws::Frame { .. };
     while st.recv_buf.len >= 2 {
-        let rc = ws::decode_frame(st.recv_buf[..], 262144, frame);
-        if rc == 0 { return 0; }
+        let rc = ws::decode_frame(st.recv_buf[..], MAX_WS_FRAME_BYTES, frame);
+        if rc == 0 {
+            if st.recv_buf.len >= MAX_WS_BUFFER_BYTES { ws_stream_close(st); return -1; }
+            return 0;
+        }
         if rc < 0 || frame.masked || !frame.fin {
             ws_stream_close(st);
             return -1;
@@ -301,7 +308,7 @@ fn ws_stream_poll(st: WsKlineStream&, bar_out: kt_model::OHLCV&, is_closed_out: 
             return -1;
         }
         if frame.opcode == ws::OP_TEXT {
-            if parse_binance_ws_kline(frame.payload[..], bar_out, is_closed_out) {
+            if parse_binance_ws_kline(frame.payload[..], bar_out, is_closed_out, st.symbol[..], kt_model::binance_interval(st.timeframe[..])) {
                 if bar_out.time >= st.last_bar_ms {
                     st.last_bar_ms = bar_out.time;
                     return 1;

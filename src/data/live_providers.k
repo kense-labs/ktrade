@@ -191,13 +191,18 @@ fn fetch_binance_window(symbol: const u8[:], tf: const u8[:], end_ms: i64, limit
     err.clear();
     if !valid_instrument(symbol) { err.append("invalid symbol"); return false; }
     let futures = ends_with(symbol, ".P");
+    let interval = kt_model::binance_interval(tf, futures);
+    if interval.len == 0 {
+        err.append("unsupported Binance timeframe");
+        return false;
+    }
     let ticker = if futures { symbol[..symbol.len - 2] } else { symbol };
     var url: u8[>..] = [];
     if futures { url.append("https://fapi.binance.com/fapi/v1/klines?symbol="); }
     else { url.append("https://data-api.binance.vision/api/v3/klines?symbol="); }
     url.append(ticker);
     url.append("&interval=");
-    url.append(kt_model::binance_interval(tf));
+    url.append(interval);
     if end_ms > 0 {
         url.append("&endTime=");
         format(url, end_ms - 1);
@@ -278,14 +283,12 @@ fn fetch_coinbase_bars(symbol: const u8[:], tf: const u8[:], out: kt_model::OHLC
     out.clear();
     err.clear();
     if !valid_instrument(symbol) { err.append("invalid symbol"); return false; }
-    let raw_sec = kt_model::timeframe_ms(tf) / 1000;
-    // Coinbase granularity must be one of 60, 300, 900, 3600, 21600, 86400
-    let gran: i64 = if raw_sec <= 60 { 60 }
-                    else if raw_sec <= 300 { 300 }
-                    else if raw_sec <= 900 { 900 }
-                    else if raw_sec <= 3600 { 3600 }
-                    else if raw_sec <= 21600 { 21600 }
-                    else { 86400 };
+    let gran = kt_model::timeframe_ms(tf) / 1000;
+    if kt_model::candle_interval(tf).len == 0 ||
+       (gran != 60 && gran != 300 && gran != 900 && gran != 3600 && gran != 21600 && gran != 86400) {
+        err.append("unsupported Coinbase timeframe");
+        return false;
+    }
     var pair: u8[>..] = [];
     if ends_with(symbol, "USDT") {
         pair.append(symbol[0..(symbol.len - 4)]);
@@ -388,7 +391,11 @@ fn fetch_hyperliquid_bars(symbol: const u8[:], tf: const u8[:], count: i64, out:
     out.clear();
     err.clear();
     if !valid_instrument(symbol) { err.append("invalid symbol"); return false; }
-    let interval = kt_model::binance_interval(tf);
+    let interval = kt_model::candle_interval(tf);
+    if interval.len == 0 || interval == "1s" || interval == "6h" {
+        err.append("unsupported Hyperliquid timeframe");
+        return false;
+    }
     let step_ms = kt_model::timeframe_ms(tf);
     let now_ms = time::wall_ns() / 1000000;
     let start_ms = now_ms - clamp(count, 20, 500) * step_ms;

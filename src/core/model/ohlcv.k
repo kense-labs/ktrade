@@ -219,11 +219,15 @@ fn timeframe_ms(tf: const u8[:]) -> i64 {
     if tf == "15"  || tf == "15m" { return 900000; }
     if tf == "22"  || tf == "22m" { return 1320000; }
     if tf == "30"  || tf == "30m" { return 1800000; }
+    if tf == "45"  || tf == "45m" { return 2700000; }
     if tf == "60"  || tf == "1H"  || tf == "1h" { return 3600000; }
     if tf == "120" || tf == "2H"  || tf == "2h" { return 7200000; }
     if tf == "240" || tf == "4H"  || tf == "4h" { return 14400000; }
+    if tf == "360" || tf == "6H"  || tf == "6h" { return 21600000; }
+    if tf == "480" || tf == "8H"  || tf == "8h" { return 28800000; }
     if tf == "720" || tf == "12H" || tf == "12h" { return 43200000; }
     if tf == "1D"  || tf == "1d"  || tf == "D"  { return 86400000; }
+    if tf == "3D"  || tf == "3d" { return 259200000; }
     if tf == "1W"  || tf == "1w"  || tf == "W"  { return 604800000; }
     if tf == "1M"  || tf == "M"   { return 2592000000; }
     3600000
@@ -236,9 +240,12 @@ fn timeframe_label(tf: const u8[:]) -> const u8[:] {
     if tf == "15"  { return "15m"; }
     if tf == "22"  { return "22m"; }
     if tf == "30"  { return "30m"; }
+    if tf == "45"  { return "45m"; }
     if tf == "60"  { return "1h"; }
     if tf == "120" { return "2h"; }
     if tf == "240" { return "4h"; }
+    if tf == "360" { return "6h"; }
+    if tf == "480" { return "8h"; }
     if tf == "720" { return "12h"; }
     if tf == "D"   { return "1D"; }
     if tf == "W"   { return "1W"; }
@@ -246,7 +253,10 @@ fn timeframe_label(tf: const u8[:]) -> const u8[:] {
     tf
 }
 
-fn binance_interval(tf: const u8[:]) -> const u8[:] {
+// Return an empty interval for unsupported live timeframes. A fallback
+// here would label hourly prices as the user's requested candle duration.
+fn candle_interval(tf: const u8[:]) -> const u8[:] {
+    if tf == "1s" { return "1s"; }
     if tf == "1"   || tf == "1m"  { return "1m"; }
     if tf == "3"   || tf == "3m"  { return "3m"; }
     if tf == "5"   || tf == "5m"  { return "5m"; }
@@ -255,11 +265,20 @@ fn binance_interval(tf: const u8[:]) -> const u8[:] {
     if tf == "60"  || tf == "1H"  || tf == "1h" { return "1h"; }
     if tf == "120" || tf == "2H"  || tf == "2h" { return "2h"; }
     if tf == "240" || tf == "4H"  || tf == "4h" { return "4h"; }
+    if tf == "360" || tf == "6H"  || tf == "6h" { return "6h"; }
+    if tf == "480" || tf == "8H"  || tf == "8h" { return "8h"; }
     if tf == "720" || tf == "12H" || tf == "12h" { return "12h"; }
     if tf == "1D"  || tf == "1d"  || tf == "D"  { return "1d"; }
+    if tf == "3D"  || tf == "3d" { return "3d"; }
     if tf == "1W"  || tf == "1w"  || tf == "W"  { return "1w"; }
     if tf == "1M"  || tf == "M"   { return "1M"; }
-    "1h"
+    ""
+}
+
+fn binance_interval(tf: const u8[:], futures: bool = false) -> const u8[:] {
+    let interval = candle_interval(tf);
+    if futures && interval == "1s" { return ""; }
+    interval
 }
 
 fn price_style_name(s: PriceStyle) -> const u8[:] {

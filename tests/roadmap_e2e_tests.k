@@ -116,6 +116,15 @@ fn test_feed_input_boundaries() {
     assert(!large && !exp && !trailing);
     var bars: kt_model::OHLCV[>..] = [];
     var err: u8[>..] = [];
+    assert(kt_model::timeframe_ms("45m") == 2700000 && kt_model::timeframe_ms("6h") == 21600000);
+    assert(kt_model::binance_interval("1s") == "1s" && kt_model::binance_interval("1s", true) == "");
+    assert(kt_model::binance_interval("6h") == "6h" && kt_model::binance_interval("22m") == "");
+    assert(!kt_data::fetch_binance_bars("BTCUSDT", "22m", 10, bars, err));
+    assert(err[..] == "unsupported Binance timeframe");
+    assert(!kt_data::fetch_coinbase_bars("BTC-USD", "4h", bars, err));
+    assert(err[..] == "unsupported Coinbase timeframe");
+    assert(!kt_data::fetch_hyperliquid_bars("BTC", "6h", 10, bars, err));
+    assert(err[..] == "unsupported Hyperliquid timeframe");
     assert(!kt_data::fetch_binance_bars("BTCUSDT&limit=1", "1h", 10, bars, err));
     assert(!kt_data::fetch_coinbase_bars("../BTC", "1h", bars, err));
     assert(!kt_data::fetch_hyperliquid_bars("BTC\"-", "1h", 10, bars, err));
@@ -140,6 +149,15 @@ fn test_ws_frame_and_scrollback_and_replay_isolation() {
     assert(bar.time == 1700000000000);
     assert(abs(bar.close - 64320.75) < 0.01);
     assert(closed);
+    let scoped = "{\"e\":\"kline\",\"s\":\"BTCUSDT\",\"k\":{\"s\":\"BTCUSDT\",\"i\":\"1h\",\"t\":1000,\"o\":\"10\",\"h\":\"11\",\"l\":\"9\",\"c\":\"11\",\"v\":\"1\",\"x\":false}}";
+    assert(!kt_data::parse_binance_ws_kline(scoped, bar, closed, "ETHUSDT", "1h"));
+    assert(!kt_data::parse_binance_ws_kline(scoped, bar, closed, "BTCUSDT", "1m"));
+    assert(!kt_data::parse_binance_ws_kline(scoped[..scoped.len - 1], bar, closed));
+    assert(closed && bar.time == 1700000000000);
+    assert(kt_data::parse_binance_ws_kline(scoped, bar, closed, "BTCUSDT", "1h"));
+    assert(!closed && bar.time == 1000 && bar.close == 11.0);
+    assert(kt_data::parse_binance_ws_kline(scoped, bar, closed, "btcusdt", "1h"));
+    assert(kt_data::parse_binance_ws_kline(scoped, bar, closed, "BTCUSDT.P", "1h"));
 
     // 2. Live kline upsert + Replay no-lookahead isolation
     var app = kt_ui::WorkspaceApp { .. };
