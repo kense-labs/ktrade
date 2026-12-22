@@ -25,14 +25,14 @@
 ### 环境准备
 
 - [K 编译器](https://github.com/kense-labs/klang) `>= 0.8.3`（`curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | sh`）
-- `make` 与 `k-gfx` 支持的 GPU 后端（macOS Metal / Linux Vulkan / Windows D3D12）
+- `make`、CMake、Ninja、C/C++ 编译器与 `k-gfx` 支持的 GPU 后端（macOS Metal / Linux Vulkan / Windows D3D12）
 
 ### 克隆并运行
 
 ```sh
 git clone https://github.com/kense-labs/ktrade.git
 cd ktrade
-k install --locked
+make prepare
 
 # 启动原生桌面端（内置确定性离线演示行情）
 k task dev
@@ -99,6 +99,7 @@ hline(0, color=#64748B)
 | `--live [SYMBOL]` | 从 Binance / Coinbase / Hyperliquid 拉取实时 K 线（可选指定初始品种） |
 | `--light` | 以浅色主题启动（默认为深色 `#151619`） |
 | `--lang <code>` | 指定初始界面语言：`en`、`zh`、`zh-TW`、`ja`、`ko`、`es`、`fr`、`de` |
+| `--viewport <width> <height>` | 设置无头截图尺寸，支持 1024×720 至 3840×2160，默认 1440×900。 |
 | `--smoke` | 无头 GPU 渲染单帧后退出（成功返回 `0`） |
 | `--bench` | 运行 3 组 10,000 根 K 线 / 16 窗格 GPU 性能基准测试 |
 | `--dump-matrix <dir>` | 无头渲染全部 12 个展示场景截图至 `<dir>` |
@@ -154,21 +155,35 @@ flowchart LR
 
 ### 当前边界与已知限制
 
-- **行情数据**：实时模式直连交易所公开只读 REST 与 WebSocket 接口（无需 API Key，不包含下单或实盘交易执行）。
-- **本地持久化**：支持原子化写入 `~/.config/ktrade/workspace.json`（可通过 `--config <path>` 指定路径），自动保存主题、语言、布局、当前品种/周期/样式、视觉开关、收藏星标、价格告警与全部绘图对象。
-- **形式化验证**：核心数学与并发不变式通过双层验证——**Z3 SMT2**（6 条定理 + 6 个注入变异体全部击杀）与 **TLC TLA+**（[`specs/tla/KTradeSync.tla`](specs/tla/KTradeSync.tla)，基线 960 / 扩容 8,000 个独立状态 100% 动作覆盖 + 4 个变异体证明可证伪）。
-- **独立官网服务**：[`website/server.k`](website/server.k) 默认监听本地回环 `127.0.0.1:4173`（采用 `net::poll_read` 非阻塞连接池）；线上静态站点由 [`.github/workflows/pages.yml`](.github/workflows/pages.yml) 自动发布。
+- **行情数据**通过公开只读 REST 与 WebSocket 接口获取。[Binance 公共行情接口](https://github.com/binance/binance-spot-api-docs/blob/master/faqs/market_data_only.md)无需凭据。当 [Binance](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#klinecandlestick-data)、[Coinbase](https://docs.cdp.coinbase.com/api-reference/exchange-api/rest-api/products/get-product-candles) 或 [Hyperliquid](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint#candle-snapshot) 不支持指定周期或刷新失败时，界面标明行情不可用，仅在品种和周期不变时保留原有行情。实时截图取数失败会返回错误。
+- **本地持久化**以原子替换方式保存当前图表、偏好设置、最多 16 条告警及 256 个绘图。单个绘图支持 16 个锚点，撤销记录保留 32 份完整快照。解码失败会禁用本次会话的自动保存，保留原文件。多个独立编辑器同时写入仍可能相互覆盖。
+- **形式化验证**覆盖 8 项绑定源码的 Z3 证明与 24 个 SAT 反例。两档 TLC 分别有 960 与 8,000 个独立状态，每档均验证 6 个安全反例和 1 个活性反例。详见[证明边界及工具配置](verification/README.md)。
+- **独立官网服务**监听本地回环地址，`--port 0` 可分配临时端口。连接池最多容纳 64 个客户端，单个请求头上限 8 KiB，读取时限 2.5 秒。
 
 ### 质量门禁与测试
 
+`make prepare` 获取锁定的 K 依赖，并通过锁定的 `k-gfx` CMake 配置下载带校验和的 SDL 和 Nuklear。准备和构建应使用同一环境。将 `K_HOME` 设置为全新目录的绝对路径即可验证冷缓存。构建与测试均使用 `--offline --locked`，真实行情测试在运行时需要联网。
+
+完整验收需要 Java 21、Z3、[已校验的 TLC jar](verification/README.md)、Chrome、Pillow 及 Playwright。请将[上游 Vela 基准图](https://github.com/LuxAlgo/Vela/blob/7486fe6bc1c99915ac10620d491eab029b211fbc/.github/vela-layout.png)保存在仓库外。基准缺失或摘要不匹配会直接失败。
+
 ```sh
-k audit           # 校验锁定依赖图（k.kcl / k.lock）
-make check        # 全量静态类型检查（桌面端 + 官网服务，0 警告）
-make test         # 运行全部 7 套纯 K 测试（核心引擎、渲染、指标、绘图、UI 端到端、实时源、路线图端到端）
-make verify       # 运行 Z3 SMT2（6 定理 + 6 变异体）与 TLC TLA+（基线 + 扩容 + 4 变异体）形式化验证
-make pixel-diff   # 渲染 12 个无头 GPU 场景并执行像素一致性校验
-make bench        # 复现 10,000 根 K 线 / 16 窗格 GPU 性能数据
+python3 -m venv build/qa
+build/qa/bin/python -m pip install 'Pillow>=9.1' playwright==1.56.0
+export KTRADE_VELA_REFERENCE="$(mktemp)"
+curl -fsSL https://raw.githubusercontent.com/LuxAlgo/Vela/7486fe6bc1c99915ac10620d491eab029b211fbc/.github/vela-layout.png -o "$KTRADE_VELA_REFERENCE"
+make PYTHON=build/qa/bin/python acceptance
 ```
+
+| 命令 | 验证范围 |
+| --- | --- |
+| `make audit check` | 锁定依赖图与源码类型检查 |
+| `make test` 与 `make test-aot` | 8 套调试测试及预编译二进制测试 |
+| `make verify` | Z3 证明、TLC 安全与活性检查及负向反例 |
+| `make pixel-diff` | 12 个原生 GPU 场景及 Vela 基准比对 |
+| `make viewport-e2e` | 18 种视口主题场景、1 次实时截图与 10 项命令拒绝 |
+| `make site-e2e` | 真实 HTTP 服务、Chrome 三种视口下的双语、主题及图表交互 |
+| `make workspace-e2e` | 并发读取、写入进程中断及两次重启 |
+| `make bench` | 覆盖 10,000 根 K 线及 16 窗格的三项 GPU 性能测试 |
 
 ## 开源协议
 

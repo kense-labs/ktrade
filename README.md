@@ -25,14 +25,14 @@ Explore the interactive showcase at **[kense-labs.github.io/ktrade/en/](https://
 ### Prerequisites
 
 - [K compiler](https://github.com/kense-labs/klang) `>= 0.8.3` (`curl -fsSL https://raw.githubusercontent.com/kense-labs/klang/main/scripts/install.sh | sh`)
-- `make` and a GPU backend supported by `k-gfx` (Metal on macOS, Vulkan on Linux, D3D12 on Windows)
+- `make`, CMake, Ninja, a C/C++ compiler and a GPU backend supported by `k-gfx` (Metal on macOS, Vulkan on Linux, D3D12 on Windows)
 
 ### Clone and launch
 
 ```sh
 git clone https://github.com/kense-labs/ktrade.git
 cd ktrade
-k install --locked
+make prepare
 
 # Launch native desktop app with deterministic offline demo data
 k task dev
@@ -99,6 +99,7 @@ Supported built-ins: `indicator`, `plot`, `hline`, `ta.sma`, `ta.ema`, `ta.rma`,
 | `--live [SYMBOL]` | Fetch live candles from Binance / Coinbase / Hyperliquid (optional starting symbol) |
 | `--light` | Start in Light theme (default is Dark `#151619`) |
 | `--lang <code>` | Set initial UI locale: `en`, `zh`, `zh-TW`, `ja`, `ko`, `es`, `fr`, `de` |
+| `--viewport <width> <height>` | Set headless capture size from 1024×720 through 3840×2160. The desktop default is 1440×900. |
 | `--smoke` | Render one headless GPU frame and exit (`0` on success) |
 | `--bench` | Run the 3-workload 10,000-bar / 16-cell GPU benchmark |
 | `--dump-matrix <dir>` | Render all 12 headless showcase PNGs into `<dir>` |
@@ -154,21 +155,35 @@ All package dependencies (`kgpui`, `gfx`, `ui`) are declared in [`k.kcl`](k.kcl)
 
 ### Current scope & known limits
 
-- **Market data**: Live feeds connect to public read-only exchange REST & WebSocket endpoints (no API keys required, no order placement / brokerage execution).
-- **Persistence**: Atomic `~/.config/ktrade/workspace.json` persistence (`--config <path>` supported) saves theme, locale, layout, active symbol/timeframe/style, visual toggles, favorite stars, alerts, and drawings via crash-safe temp-file rename.
-- **Formal verification**: Core numeric/bounds/no-lookahead/backtest/history invariants are formally verified with **Z3 SMT2** (6 theorems + 6 planted mutants) and **TLC TLA+** ([`specs/tla/KTradeSync.tla`](specs/tla/KTradeSync.tla) — 960 base / 8,000 enlarged distinct states, 100% action coverage, 4 planted mutants verified `ABLE TO FAIL`).
-- **Standalone website**: [`website/server.k`](website/server.k) binds local loopback (`127.0.0.1:4173`) with a non-blocking `net::poll_read` connection pool; production static hosting is automated via [`.github/workflows/pages.yml`](.github/workflows/pages.yml).
+- **Market data** uses read-only public REST and WebSocket feeds. The [Binance public data endpoints](https://github.com/binance/binance-spot-api-docs/blob/master/faqs/market_data_only.md) serve spot candles without credentials. Unsupported periods on [Binance](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#klinecandlestick-data), [Coinbase](https://docs.cdp.coinbase.com/api-reference/exchange-api/rest-api/products/get-product-candles) and [Hyperliquid](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint#candle-snapshot) and failed refreshes mark the source unavailable. Previously fetched bars remain visible only for the same market. A live screenshot exits with an error if the source is unavailable.
+- **Persistence** saves the active chart, settings, up to 16 alerts and 256 drawings using atomic replacement. Each drawing can have 16 anchors. The history retains 32 complete snapshots. If a workspace cannot be decoded, the session disables automatic saving to preserve the original file. Concurrent independent editors can overwrite each other.
+- **Formal verification** checks eight source-bound Z3 contracts, 24 SAT mutants, and two TLC graphs with 960 and 8,000 distinct states. Each graph has six independent safety counterexamples and one temporal counterexample. See [scope, assumptions and solver setup](verification/README.md).
+- **Website** runs on the local loopback interface. `--port 0` requests an ephemeral port. The HTTP pool accepts up to 64 clients, with an 8 KiB header limit and 2.5 second header deadline.
 
 ### Verification suite
 
+`make prepare` fetches the locked K packages and uses the locked `k-gfx` CMake project to populate its checksum-pinned SDL and Nuklear cache. Use the same environment for preparation and builds. Set `K_HOME` to a new absolute directory to exercise a cold cache. Compilation and tests use `--offline --locked`. The market tests require network access at runtime.
+
+For full verification install Java 21, Z3 and the [verified TLC jar](verification/README.md), Chrome, Pillow and Playwright. Obtain the [upstream Vela reference](https://github.com/LuxAlgo/Vela/blob/7486fe6bc1c99915ac10620d491eab029b211fbc/.github/vela-layout.png) outside the checkout. A missing or changed reference fails the comparison.
+
 ```sh
-k audit           # Verify locked dependency graph (k.kcl / k.lock)
-make check        # Static typecheck across desktop app & website server (0 warnings)
-make test         # Run all 7 pure-K test suites (core, renderer, indicators, drawings, UI E2E, live providers, roadmap E2E)
-make verify       # Run Z3 SMT2 (6 theorems + 6 mutants) & TLC TLA+ (base + enlarged + 4 mutants) formal verification
-make pixel-diff   # Render 12 headless GPU scenes & run visual parity checks
-make bench        # Reproduce 10,000-bar / 16-cell GPU frame-time metrics
+python3 -m venv build/qa
+build/qa/bin/python -m pip install 'Pillow>=9.1' playwright==1.56.0
+export KTRADE_VELA_REFERENCE="$(mktemp)"
+curl -fsSL https://raw.githubusercontent.com/LuxAlgo/Vela/7486fe6bc1c99915ac10620d491eab029b211fbc/.github/vela-layout.png -o "$KTRADE_VELA_REFERENCE"
+make PYTHON=build/qa/bin/python acceptance
 ```
+
+| Target | Coverage |
+| --- | --- |
+| `make audit check` | Locked graph and source type checks |
+| `make test` and `make test-aot` | Eight debug suites with the K runner and ahead-of-time binaries |
+| `make verify` | Z3 proofs, TLC liveness, safety and counterexamples |
+| `make pixel-diff` | 12 GPU scenes and the pinned Vela comparison |
+| `make viewport-e2e` | 18 native scene and theme combinations, one live capture and ten rejected commands |
+| `make site-e2e` | A real HTTP service, Chrome at three widths, both languages, theme and chart interactions |
+| `make workspace-e2e` | Concurrent readers, an interrupted writer and two restarts |
+| `make bench` | Three GPU workloads covering 10,000 bars and 16 panes |
 
 ## License
 
