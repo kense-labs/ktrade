@@ -285,7 +285,7 @@ fn paint_drawing_toolbar(c: kt_gpu::KtCanvas&, app: WorkspaceApp&, drawings: con
     for g in 0..6 {
         let is_fly = match app.overlay { DrawingFlyout => app.flyout_group == (g as i32), _ => false };
         let ihov = ws_push_hit(app, 3.0, y, 27.0, 30.0, HitAction.ArmDrawingTool, grp_default_idx[g], 0, 0);
-        let ahov = ws_push_hit(app, 30.0, y, 12.0, 30.0, HitAction.OpenDrawingFlyout, g, (y as i64), 0);
+        let ahov = ws_push_hit(app, 30.0, y, 12.0, 30.0, HitAction.OpenDrawingFlyout, g, floor(y) as i64, 0);
         if is_fly || ihov {
             kt_gpu::canvas_rounded_rect(c, 5.0, y + 2.0, 26.0, 26.0, tok.radius_md, if is_fly { tok.hover_strong } else { tok.hover });
         }

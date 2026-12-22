@@ -9,6 +9,11 @@ import math;
 import src.core.theme.palette;
 import src.core.model.ohlcv;
 
+fn channel_byte(channel: f32) -> u8 {
+    // Quantize in floating point before the checked conversion to RGBA8.
+    return floor(clamp(channel, 0.0, 1.0) * 255.0) as u8;
+}
+
 enum HeatmapRamp {
     Vela,
     Inferno,
@@ -143,10 +148,10 @@ fn rebuild_heatmap_texture(
             let top_fade: f32 = if py < (h / 7) { ((py as f32) / ((h / 7))) } else { 1.0 };
             let col = ramp_color(hm.ramp, intensity * top_fade);
             let off = (py * w + px) * 4;
-            hm.pixels[off + 0] = clamp((col.r * 255.0) as i64, 0, 255) as u8;
-            hm.pixels[off + 1] = clamp((col.g * 255.0) as i64, 0, 255) as u8;
-            hm.pixels[off + 2] = clamp((col.b * 255.0) as i64, 0, 255) as u8;
-            hm.pixels[off + 3] = clamp((col.a * 255.0) as i64, 0, 255) as u8;
+            hm.pixels[off + 0] = channel_byte(col.r);
+            hm.pixels[off + 1] = channel_byte(col.g);
+            hm.pixels[off + 2] = channel_byte(col.b);
+            hm.pixels[off + 3] = channel_byte(col.a);
         }
     }
     hm.cache_i0 = i0;

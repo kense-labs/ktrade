@@ -110,15 +110,15 @@ fn logical_to_time(bars: const kt_model::OHLCV[:], interval_ms: i64, logical: f6
     if n == 0 { return 0; }
     let step = if interval_ms > 0 { interval_ms as f64 } else { 3600000.0 };
     if logical <= 0.0 {
-        return bars[0].time + ((logical * step) as i64);
+        return bars[0].time + (trunc(logical * step) as i64);
     }
     if logical >= ((n - 1)) {
-        return bars[n - 1].time + (((logical - ((n - 1))) * step) as i64);
+        return bars[n - 1].time + (trunc((logical - (n - 1)) * step) as i64);
     }
     let i0 = floor(logical) as i64;
     let i1 = min(n - 1, i0 + 1);
     let frac = logical - (i0);
-    bars[i0].time + ((((bars[i1].time - bars[i0].time)) * frac) as i64)
+    bars[i0].time + (trunc((bars[i1].time - bars[i0].time) * frac) as i64)
 }
 
 // Compute inclusive visible bar index range [i0, i1]

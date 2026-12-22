@@ -49,8 +49,21 @@ fn test_pane_layout_and_vpvr_conservation() {
     assert(abs(sum_prof - sum_bars) / sum_bars < 0.001);
 }
 
+fn test_fractional_coordinates() {
+    var bars: kt_model::OHLCV[>..] = [];
+    bars.push(kt_model::OHLCV { time: 10000, .. });
+    bars.push(kt_model::OHLCV { time: 11001, .. });
+    assert(kt_render::logical_to_time(bars[..], 1001, -0.25) == 9750);
+    assert(kt_render::logical_to_time(bars[..], 1001, 0.5) == 10500);
+    assert(kt_render::logical_to_time(bars[..], 1001, 1.25) == 11251);
+    assert(kt_render::sampling_stride(0.05) == 20);
+    assert(kt_render::sampling_stride(0.3) == 3);
+    assert(kt_render::sampling_stride(0.75) == 1);
+}
+
 fn main() {
+    test_fractional_coordinates();
     test_coord_roundtrips_and_zoom_anchor();
     test_pane_layout_and_vpvr_conservation();
-    write_stdout("renderer_tests passed (2/2)\n");
+    write_stdout("renderer_tests passed (3/3)\n");
 }

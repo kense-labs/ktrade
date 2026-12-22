@@ -71,8 +71,26 @@ fn test_replay_and_heatmap() {
     assert(non_zero > 200);
 }
 
+fn test_channel_byte() {
+    assert(kt_heatmap::channel_byte(-0.1) == 0);
+    assert(kt_heatmap::channel_byte(0.0) == 0);
+    assert(kt_heatmap::channel_byte(0.5) == 127);
+    assert(kt_heatmap::channel_byte(1.0) == 255);
+    assert(kt_heatmap::channel_byte(1.1) == 255);
+}
+
+fn test_tick_count_rounding() {
+    assert(kt_format::tick_count_for_height(-30.0) == 2);
+    assert(kt_format::tick_count_for_height(124.9) == 2);
+    assert(kt_format::tick_count_for_height(125.0) == 3);
+    assert(kt_format::tick_count_for_height(603.3) == 12);
+    assert(kt_format::tick_count_for_height(1600.0) == 16);
+}
+
 fn main() {
+    test_tick_count_rounding();
+    test_channel_byte();
     test_79_drawing_catalog_and_history();
     test_replay_and_heatmap();
-    write_stdout("drawings_replay_tests passed (2/2)\n");
+    write_stdout("drawings_replay_tests passed (4/4)\n");
 }

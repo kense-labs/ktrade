@@ -363,6 +363,12 @@ fn snap_dev(v: f32, dpr: f32) -> f32 {
 }
 
 // Paint primary price series in any of the 10 Vela price styles (with 3-tier Vela Candle LOD & exact Baseline split)
+// A fractional number of bars per device pixel must be quantized
+// before converting a stride to an integer.
+fn sampling_stride(ppb: f32) -> i64 {
+    if ppb < 0.75 { max(1, floor(1.0 / max(0.05, ppb)) as i64) } else { 1 }
+}
+
 fn paint_price_series(
     c: kt_gpu::KtCanvas&,
     tok: const kt_theme::VelaTokens&,
@@ -509,7 +515,7 @@ fn paint_price_series(
         let bot_y = pane.y + pane.h;
         let grad_top = kt_theme::with_alpha(line_col, 0.28);
         let grad_bot = kt_theme::with_alpha(line_col, 0.01);
-        let stride: i64 = if ppb < 0.75 { max(1, (1.0 / max(0.05, ppb)) as i64) } else { 1 };
+        let stride: i64 = sampling_stride(ppb);
         let do_joins = ppb >= 2.0;
 
         var prev_i = i0;
@@ -577,7 +583,7 @@ fn paint_price_series(
                 let up_b = kt_theme::with_alpha(tok.up, 0.02);
                 let dn_a = kt_theme::with_alpha(tok.down, 0.26);
                 let dn_b = kt_theme::with_alpha(tok.down, 0.02);
-                let stride: i64 = if ppb < 0.75 { max(1, (1.0 / max(0.05, ppb)) as i64) } else { 1 };
+                let stride: i64 = sampling_stride(ppb);
 
                 var prev_i = i0;
                 var i = i0 + stride;
@@ -649,7 +655,7 @@ fn paint_pane_indicators(
 ) {
     let ppb = px_per_bar(vp);
     let bw = kt_styles::candle_body_width(body_spacing(vp));
-    let stride: i64 = if ppb < 0.75 { max(1, (1.0 / max(0.05, ppb)) as i64) } else { 1 };
+    let stride: i64 = sampling_stride(ppb);
     let do_joins = ppb >= 2.0;
 
     for inst in arena.instances {

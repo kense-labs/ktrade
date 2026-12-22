@@ -545,7 +545,7 @@ fn paint_overlays_and_toasts(c: kt_gpu::KtCanvas&, app: WorkspaceApp&, drawings:
                 var ry = sb_y + 38.0;
                 let list_top = ry;
                 let list_bot = my + mh - 14.0;
-                let max_vis: i64 = max(1, ((list_bot - list_top) / 36.0) as i64);
+                let max_vis: i64 = max(1, floor((list_bot - list_top) / 36.0) as i64);
 
                 var matched: i64[>..] = [];
                 for i in 0..app.ind_catalog.len {

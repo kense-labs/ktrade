@@ -239,7 +239,7 @@ fn format_crosshair_time(out: u8[>..]&, epoch_ms: i64, tz_offset_sec: i64, show_
 // ── Exact 1/2/5×10^n Nice-Number Price Tick Generator ───────────────────────
 
 fn tick_count_for_height(pane_h: f32) -> i64 {
-    let c = ((pane_h / 50.0) + 0.5) as i64;
+    let c = floor(clamp(pane_h, 100.0, 800.0) / 50.0 + 0.5) as i64;
     clamp(c, 2, 16)
 }
 

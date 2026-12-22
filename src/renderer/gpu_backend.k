@@ -1044,6 +1044,16 @@ fn intersect_clip(a: ClipRect, b: ClipRect) -> ClipRect {
     ClipRect { x: x0, y: y0, w: max(0.0, x1 - x0), h: max(0.0, y1 - y0) }
 }
 
+// Quantize both nested clips and restored parent clips the same way.
+fn set_scissor(rect: ClipRect, sx: f32, sy: f32) {
+    gfx::scissor(
+        floor(max(0.0, rect.x * sx)) as i64,
+        floor(max(0.0, rect.y * sy)) as i64,
+        floor(max(1.0, rect.w * sx)) as i64,
+        floor(max(1.0, rect.h * sy)) as i64,
+    );
+}
+
 fn gpu_render(r: KtGpuRenderer&, c: const KtCanvas&) {
     if !r.initialized { return; }
     let sc = gfx::screen_size();
@@ -1185,22 +1195,12 @@ fn gpu_render(r: KtGpuRenderer&, c: const KtCanvas&) {
                 let cur = r.scratch_clips[r.scratch_clips.len - 1];
                 let nxt = intersect_clip(cur, op.clip);
                 r.scratch_clips.push(nxt);
-                gfx::scissor(
-                    max(0, (nxt.x * sx) as i64),
-                    max(0, (nxt.y * sy) as i64),
-                    max(1, (nxt.w * sx) as i64),
-                    max(1, (nxt.h * sy) as i64),
-                );
+                set_scissor(nxt, sx, sy);
             },
             ClipPop => {
                 if r.scratch_clips.len > 1 { r.scratch_clips.resize(r.scratch_clips.len - 1); }
                 let cur = r.scratch_clips[r.scratch_clips.len - 1];
-                gfx::scissor(
-                    max(0, (cur.x * sx) as i64),
-                    max(0, (cur.y * sy) as i64),
-                    max(1, (cur.w * sx) as i64),
-                    max(1, (cur.h * sy) as i64),
-                );
+                set_scissor(cur, sx, sy);
             },
             Shadow => {
                 let sh = c.shadows[op.index];

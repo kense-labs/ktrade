@@ -1053,7 +1053,7 @@ fn ws_on_mouse_move(app: WorkspaceApp&, drawings: kt_draw::DrawingStore&, mx: f3
             } else if app.drag_mode == 7 {
                 let l0 = kt_render::x_to_logical(app.cells[ci].viewport, dsl.len, b0.x, b0.data_w, app.drag_last_x);
                 let l1 = kt_render::x_to_logical(app.cells[ci].viewport, dsl.len, b0.x, b0.data_w, mx);
-                let dt = ((l1 - l0) * (iv)) as i64;
+                let dt = trunc((l1 - l0) * iv) as i64;
                 let p0 = kt_render::y_to_price(app.drag_last_y, sc, b0.y, b0.h);
                 let p1 = kt_render::y_to_price(my, sc, b0.y, b0.h);
                 let dp = p1 - p0;

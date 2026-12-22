@@ -252,9 +252,9 @@ fn evaluate_indicator_instance(inst: kt_model::IndicatorInstance&, bars: const k
     }
 
     let id = inst.spec_id[..];
-    let p0 = max(1, (inst.param0 + 0.5) as i64);
-    let p1 = max(1, (inst.param1 + 0.5) as i64);
-    let p2 = max(1, (inst.param2 + 0.5) as i64);
+    let p0 = max(1, floor(inst.param0 + 0.5) as i64);
+    let p1 = max(1, floor(inst.param1 + 0.5) as i64);
+    let p2 = max(1, floor(inst.param2 + 0.5) as i64);
     let c0 = inst.color0;
     let c1 = inst.color1;
     let c2 = inst.color2;
