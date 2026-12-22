@@ -1,7 +1,10 @@
 export PATH := /opt/homebrew/bin:/usr/local/bin:$(HOME)/.local/bin:$(PATH)
 
-.PHONY: lock audit build site-build site check test smoke dump-matrix pixel-diff e2e verify bench dev live clean
+.DEFAULT_GOAL := build
 
+.PHONY: prepare lock audit build site-build site check test test-aot smoke dump-matrix pixel-diff viewport-e2e site-e2e workspace-e2e e2e verify acceptance bench dev live clean
+
+PYTHON ?= python3
 BIN := build/ktrade
 SITE_BIN := build/ktrade-site
 SHOT_DIR := build/screenshots
@@ -9,26 +12,37 @@ SHOT_DIR := build/screenshots
 lock:
 	k lock
 
+prepare:
+	mkdir -p build
+	k install --locked
+	k audit --offline --locked
+	k build --offline --locked --dry-run -o $(BIN) main.k >build/native-plan.log 2>&1
+	$(PYTHON) -B scripts/prepare_native.py
+
 audit:
-	k audit
+	k audit --offline --locked
 
 build:
 	mkdir -p build
-	k build --locked -o $(BIN) main.k
+	k build --offline --locked -o $(BIN) main.k
 
 site-build:
 	mkdir -p build
-	k build --locked -o $(SITE_BIN) website/server.k
+	k build --offline --locked -o $(SITE_BIN) website/server.k
 
 site: site-build
 	$(SITE_BIN) --port 4173 --dir website
 
 check:
-	k check --locked main.k
-	k check --locked website/server.k
+	k check --offline --locked main.k
+	k check --offline --locked website/server.k
+	k check --offline --locked tests/process/workspace.k
 
 test:
-	k test --locked tests/*.k
+	k test --offline --locked --debug --timeout 300 --require-tests -v tests/*.k
+
+test-aot:
+	k test --offline --locked --debug --build --timeout 600 --require-tests -v tests/*.k
 
 smoke: build
 	mkdir -p $(SHOT_DIR)
@@ -39,14 +53,26 @@ dump-matrix: build
 	$(BIN) --dump-matrix $(SHOT_DIR)
 
 pixel-diff: dump-matrix
-	python3 scripts/pixel_diff.py $(SHOT_DIR)
+	$(PYTHON) -B scripts/pixel_diff.py $(SHOT_DIR)
 
-e2e:
-	k test --locked tests/live_provider_e2e.k
-	k test --locked tests/roadmap_e2e_tests.k
+viewport-e2e: build
+	$(PYTHON) -B scripts/viewport_e2e.py $(BIN)
+
+site-e2e: site-build
+	$(PYTHON) -B scripts/site_e2e.py $(SITE_BIN)
+
+workspace-e2e:
+	mkdir -p build
+	k build --offline --locked --debug -o build/ktrade-workspace tests/process/workspace.k
+	$(PYTHON) -B scripts/workspace_e2e.py build/ktrade-workspace
+
+# All eight test executables, including live REST, WSS and workspace recovery.
+e2e: test-aot smoke pixel-diff viewport-e2e site-e2e workspace-e2e
 
 verify:
-	python3 verification/run_formal.py
+	$(PYTHON) -B verification/run_formal.py
+
+acceptance: audit check test verify e2e bench
 
 bench: build
 	$(BIN) --bench
