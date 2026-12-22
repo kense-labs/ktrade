@@ -227,12 +227,15 @@ fn paint_topbar(c: kt_gpu::KtCanvas&, app: WorkspaceApp&, drawings: const kt_dra
     draw_icon(c, IconId.Heatmap, rx + 15.0, by + 15.0, 15.0, if heatmap.enabled { tok.accent_bright } else if hm_hov { tok.fg_bright } else { tok.fg_muted });
 
     // Live / Demo Badge Pill (with subtle pulsing live indicator dot in LIVE mode)
-    let badge_lbl = kt_i18n::tr(app.locale, if app.live_mode { kt_i18n::MsgId.LiveBadge } else { kt_i18n::MsgId.DemoBadge });
-    let bw: f32 = max(if app.live_mode { 54.0 } else { 46.0 }, kt_i18n::visual_text_width(badge_lbl, 10.0) + (if app.live_mode { 22.0 } else { 14.0 }));
+    let is_live = app.live_mode && ends_with(app.cells[app.active_cell].source_label[..], " LIVE");
+    let badge_lbl = kt_i18n::tr(app.locale, if is_live { kt_i18n::MsgId.LiveBadge }
+                                else if app.live_mode { kt_i18n::MsgId.UnavailableBadge }
+                                else { kt_i18n::MsgId.DemoBadge });
+    let bw: f32 = max(if is_live { 54.0 } else { 46.0 }, kt_i18n::visual_text_width(badge_lbl, 10.0) + (if is_live { 22.0 } else { 14.0 }));
     rx -= bw + 8.0;
-    let bcol = if app.live_mode { tok.up } else if tok.dark { tok.fg } else { kt_theme::hex(0x475569) };
+    let bcol = if is_live { tok.up } else if tok.dark { tok.fg } else { kt_theme::hex(0x475569) };
     kt_gpu::canvas_rounded_rect(c, rx, by + 6.0, bw, 18.0, 4.0, kt_theme::with_alpha(bcol, 0.14), kt_theme::with_alpha(bcol, 0.45), 1.0);
-    if app.live_mode {
+    if is_live {
         let pulse = 0.55 + 0.45 * sin(app.anim_clock * 3.5);
         kt_gpu::canvas_circle(c, rx + 10.0, by + 15.0, 3.0, kt_theme::with_alpha(bcol, pulse), 12);
         kt_gpu::canvas_text_vcenter(c, rx + 16.0, by + 6.0, 18.0, badge_lbl, 10.0, kt_gpu::FontWeight.SemiBold, false, bcol, kt_gpu::TextAlign.Left, 0.0);

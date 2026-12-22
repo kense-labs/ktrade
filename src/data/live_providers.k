@@ -422,37 +422,31 @@ fn fetch_hyperliquid_bars(symbol: const u8[:], tf: const u8[:], count: i64, out:
     parse_hyperliquid_candles(resp_body[..], out)
 }
 
-// Unified MultiProviderFeed entry: tries preferred live exchange -> fallbacks -> deterministic fixture
+// The selected venue is part of the instrument identity. An unavailable
+// market must not silently become another pair or synthetic candles.
 fn load_bars_with_fallback(symbol: const u8[:], tf: const u8[:], count: i64, live: bool, out: kt_model::OHLCV[>..]&, source_out: u8[>..]&) {
     source_out.clear();
-    if live {
-        var err: u8[>..] = [];
-        let info = find_symbol_info(symbol);
-        if info.provider[..] == "coinbase" {
-            if fetch_coinbase_bars(symbol, tf, out, err) {
-                source_out.append("COINBASE LIVE");
-                return;
-            }
-        } else if info.provider[..] == "hyperliquid" {
-            if fetch_hyperliquid_bars(symbol, tf, count, out, err) {
-                source_out.append("HYPERLIQUID LIVE");
-                return;
-            }
-        } else {
-            if fetch_binance_bars(symbol, tf, count, out, err) {
-                source_out.append("BINANCE LIVE");
-                return;
-            }
-            if fetch_coinbase_bars(symbol, tf, out, err) {
-                source_out.append("COINBASE LIVE");
-                return;
-            }
-            if fetch_hyperliquid_bars(symbol, tf, count, out, err) {
-                source_out.append("HYPERLIQUID LIVE");
-                return;
-            }
-        }
+    if !live {
+        generate_fixture_bars(symbol, tf, count, out);
+        source_out.append("DEMO FIXTURE");
+        return;
     }
-    generate_fixture_bars(symbol, tf, count, out);
-    source_out.append("DEMO FIXTURE");
+    var err: u8[>..] = [];
+    let info = find_symbol_info(symbol);
+    if info.provider[..] == "coinbase" {
+        if fetch_coinbase_bars(symbol, tf, out, err) {
+            source_out.append("COINBASE LIVE");
+            return;
+        }
+    } else if info.provider[..] == "hyperliquid" || ends_with(symbol, "-PERP") {
+        if fetch_hyperliquid_bars(symbol, tf, count, out, err) {
+            source_out.append("HYPERLIQUID LIVE");
+            return;
+        }
+    } else if info.provider[..] == "binance" && fetch_binance_bars(symbol, tf, count, out, err) {
+        source_out.append("BINANCE LIVE");
+        return;
+    }
+    out.clear();
+    source_out.append("UNAVAILABLE");
 }

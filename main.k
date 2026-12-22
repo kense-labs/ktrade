@@ -327,9 +327,6 @@ fn run_interactive_desktop(live: bool, light: bool, start_sym: const u8[:], star
     if start_sym.len > 0 {
         kt_ui::ws_load_cell_data(app, ind_arena, 0, start_sym, "1h", 260);
     }
-    if live {
-        let _ = kt_data::ws_stream_connect(ws_stream, app.cells[0].symbol.ticker[..], app.cells[0].timeframe[..]);
-    }
     defer {
         kt_data::ws_stream_close(ws_stream);
         let _ = kt_ui::ws_save_workspace(app, drawings);

@@ -1637,7 +1637,7 @@ fn ws_step_frame(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena&, dt_se
             dirty = true;
         }
         app.live_poll_accum += dt_sec;
-        if app.live_poll_accum >= 15.0 {
+        if !app.replay.active && app.live_poll_accum >= 15.0 {
             app.live_poll_accum = 0.0;
             var sym_c: u8[..32] = "";
             sym_c.append(app.cells[ac].symbol.ticker[..]);
@@ -1651,11 +1651,13 @@ fn ws_step_frame(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena&, dt_se
     }
     // Automatic left-edge historical scrollback pagination when user pans near start of loaded bars
     let ac_sb = app.active_cell;
-    if app.drag_mode == 0 && !app.replay.active && app.cells[ac_sb].disp_len > 0 && app.cells[ac_sb].bars_len < 2000 {
+    app.scroll_retry_sec = max(0.0, app.scroll_retry_sec - dt_sec);
+    if app.scroll_retry_sec <= 0.0 && app.drag_mode == 0 && !app.replay.active && app.cells[ac_sb].disp_len > 0 && app.cells[ac_sb].bars_len < 2000 {
         let vi0, _ = kt_render::visible_bar_range(app.cells[ac_sb].viewport, app.cells[ac_sb].disp_len, app.cells[ac_sb].panes.panes[0].bounds.data_w);
         if vi0 <= 2 {
             let added = ws_prepend_older_bars(app, ind_arena, ac_sb, 120);
             if added > 0 { dirty = true; }
+            else if app.live_mode { app.scroll_retry_sec = 15.0; }
         }
     }
     if app.toast_ttl > 0.0 {
@@ -1667,13 +1669,28 @@ fn ws_step_frame(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena&, dt_se
 
 // Pump real-time WebSocket stream into active cell when connected
 fn ws_pump_live_stream(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena&, stream: kt_data::WsKlineStream&) -> bool {
-    if !app.live_mode || !stream.connected { return false; }
+    let active = app.cells[app.active_cell];
+    let eligible = app.live_mode && active.source_label[..] == "BINANCE LIVE";
+    if stream.connected && (!eligible || stream.symbol[..] != active.symbol.ticker[..] ||
+                            stream.timeframe[..] != active.timeframe[..]) {
+        kt_data::ws_stream_close(stream);
+        app.stream_retry_ns = 0;
+    }
+    if !eligible { return false; }
+    if !stream.connected {
+        if time::monotonic_ns() < app.stream_retry_ns { return false; }
+        if !kt_data::ws_stream_connect(stream, active.symbol.ticker[..], active.timeframe[..]) {
+            app.stream_retry_ns = time::monotonic_ns() + 15000000000;
+            return false;
+        }
+    }
     var ws_bar = kt_model::OHLCV { .. };
     var ws_closed = false;
     let wrc = kt_data::ws_stream_poll(stream, ws_bar, ws_closed);
-    if wrc == 1 {
+    if wrc < 0 { app.stream_retry_ns = time::monotonic_ns() + 15000000000; }
+    if wrc == 1 && ws_apply_live_kline(app, ind_arena, app.active_cell, ws_bar) {
         app.live_poll_accum = 0.0;
-        return ws_apply_live_kline(app, ind_arena, app.active_cell, ws_bar);
+        return true;
     }
     false
 }

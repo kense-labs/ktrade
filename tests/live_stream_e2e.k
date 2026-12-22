@@ -22,7 +22,20 @@ fn main() {
     assert(candle.open > 0.0 && candle.close > 0.0 && candle.low > 0.0 && candle.volume >= 0.0);
     assert(candle.high >= max(candle.open, candle.close));
     assert(candle.low <= min(candle.open, candle.close));
-    kt_data::ws_stream_close(stream);
+    // Switching the active chart must close the old subscription before
+    // it can apply a candle to another market.
+    var app = kt_ui::WorkspaceApp { .. };
+    var arena = kt_model::IndicatorArena { .. };
+    kt_ui::ws_init(app, arena, false);
+    app.live_mode = true;
+    kt_ui::ws_load_cell_data(app, arena, 1, "BTC-USD", "1h", 30);
+    assert(app.cells[1].source_label[..] == "COINBASE LIVE");
+    app.active_cell = 1;
+    let before = app.cells[1].bars_len;
+    assert(!kt_ui::ws_pump_live_stream(app, arena, stream));
+    assert(!kt_ui::ws_apply_live_kline(app, arena, 1, candle));
+    assert(kt_ui::ws_prepend_older_bars(app, arena, 1, 30) == 0);
+    assert(app.cells[1].bars_len == before);
     assert(!stream.connected && stream.sock == -1 && stream.recv_buf.len == 0);
     write_stdout(str("live_stream_e2e passed, Binance BTCUSDT kline at ", candle.time, "\n"));
 }

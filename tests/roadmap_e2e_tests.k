@@ -148,6 +148,17 @@ fn test_ws_frame_and_scrollback_and_replay_isolation() {
     for i in (st + 1)..en {
         assert(app.raw_bars[i].time > app.raw_bars[i - 1].time);
     }
+    // A fixture-only symbol must not be displayed as a live exchange.
+    app.live_mode = true;
+    kt_ui::ws_load_cell_data(app, arena, 0, "NVDA", "1h");
+    assert(app.cells[0].source_label[..] == "UNAVAILABLE");
+    assert(app.cells[0].bars_len == 0 && app.cells[0].disp_len == 0);
+    assert(kt_ui::ws_prepend_older_bars(app, arena, 0, 120) == 0);
+    var drawings = kt_draw::DrawingStore { .. };
+    var heatmap = kt_heatmap::HeatmapSurface { .. };
+    var canvas = kt_gpu::KtCanvas { .. };
+    kt_ui::ws_render_frame(app, arena, drawings, heatmap, canvas, 1024.0, 720.0, 1.0);
+    assert(canvas.ops.len > 0);
 }
 
 fn click_hit(

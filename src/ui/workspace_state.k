@@ -295,6 +295,8 @@ root struct WorkspaceApp {
     now_epoch_ms:      i64 = 1788542166000,
     countdown_sec:     i64 = 24234,
     live_poll_accum:   f32 = 0.0,
+    stream_retry_ns:   i64 = 0,
+    scroll_retry_sec:  f32 = 0.0,
     anim_clock:        f32 = 0.0,
 }
 
@@ -372,6 +374,8 @@ fn ws_recompute_cell_indicators(app: WorkspaceApp&, ind_arena: kt_model::Indicat
 }
 
 fn ws_load_cell_data(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena&, cell_idx: i32, ticker: const u8[:], tf: const u8[:], bar_count: i64 = 260) {
+    let same_market = app.cells[cell_idx].symbol.ticker[..] == ticker &&
+                       app.cells[cell_idx].timeframe[..] == tf;
     let info = kt_data::find_symbol_info(ticker);
     app.cells[cell_idx].symbol = info;
     app.cells[cell_idx].timeframe.clear();
@@ -383,6 +387,8 @@ fn ws_load_cell_data(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena&, c
     kt_data::load_bars_with_fallback(ticker, tf, bar_count, app.live_mode, fetched, src_lbl);
     app.cells[cell_idx].source_label.clear();
     app.cells[cell_idx].source_label.append(src_lbl[0..min(src_lbl.len, 24)]);
+    if same_market && fetched.len == 0 { return; }
+    if !same_market && app.replay.active && cell_idx == app.active_cell { kt_replay::replay_exit(app.replay); }
 
     // Reuse existing bar slot in-place when length fits -> zero memory growth across 24/7 live polling!
     if fetched.len > 0 && fetched.len <= app.cells[cell_idx].bars_len && app.cells[cell_idx].bars_start + fetched.len <= app.raw_bars.len {
@@ -565,6 +571,9 @@ fn ws_init(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena&, live: bool 
     app.theme_mode = kt_theme::ThemeMode.Dark;
     app.tokens = kt_theme::tokens_for_mode(kt_theme::ThemeMode.Dark);
     app.live_mode = live;
+    app.stream_retry_ns = 0;
+    app.scroll_retry_sec = 0.0;
+    app.live_poll_accum = 0.0;
     app.replay = kt_replay::ReplayState { .. };
     app.active_cell = 0;
     app.grid_rows = 1;
@@ -590,7 +599,7 @@ fn ws_init(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena&, live: bool 
         app.cells[i].show_volume = true;
     }
     for i in 0..4 {
-        ws_load_cell_data(app, ind_arena, i as i32, def_syms[i], def_tfs[i], 280);
+        ws_load_cell_data(app, ind_arena, i as i32, def_syms[i], if live && i > 0 { "1h" } else { def_tfs[i] }, 280);
     }
     // Cell 0 default: Bollinger Bands + Elder Ray sub-pane (like Vela's official hero screenshot!)
     ws_add_indicator_to_cell(app, ind_arena, 0, "bb");
@@ -692,20 +701,20 @@ fn ws_prepend_older_bars(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena
     let ci = clamp(cell_idx as i64, 0, 15);
     let old_len = app.cells[ci].bars_len;
     if old_len <= 0 || app.scrollback_busy { return 0; }
+    if app.live_mode && app.cells[ci].source_label[..] != "BINANCE LIVE" { return 0; }
     app.scrollback_busy = true;
+    defer { app.scrollback_busy = false; }
 
     let first_bar = app.raw_bars[app.cells[ci].bars_start];
     let step_ms = max(1000, app.cells[ci].interval_ms);
     var older: kt_model::OHLCV[>..] = [];
-    var fetched_live = false;
     if app.live_mode {
         var err: u8[>..] = [];
-        fetched_live = kt_data::fetch_binance_bars_before(
+        if !kt_data::fetch_binance_bars_before(
             app.cells[ci].symbol.ticker[..], app.cells[ci].timeframe[..],
             first_bar.time, count, older, err
-        );
-    }
-    if !fetched_live {
+        ) { return 0; }
+    } else {
         // Deterministic strictly-older fixture continuation anchored smoothly to `first_bar.open`
         let n = clamp(count, 10, 240);
         var rng = kt_data::seed_for_symbol(app.cells[ci].symbol.ticker[..], app.cells[ci].timeframe[..]) ^ (first_bar.time as! u64);
@@ -742,13 +751,14 @@ fn ws_prepend_older_bars(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena
         }
         ws_recompute_cell_indicators(app, ind_arena, cell_idx);
     }
-    app.scrollback_busy = false;
     added
 }
 
 // Upsert one live WebSocket kline tick into the active cell while respecting Replay no-lookahead
 fn ws_apply_live_kline(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena&, cell_idx: i32, bar: kt_model::OHLCV) -> bool {
     let ci = clamp(cell_idx as i64, 0, 15);
+    if !kt_data::valid_candle(bar) { return false; }
+    if app.live_mode && app.cells[ci].source_label[..] != "BINANCE LIVE" { return false; }
     let cur_len = app.cells[ci].bars_len;
     if cur_len <= 0 { return false; }
     let start = app.cells[ci].bars_start;
