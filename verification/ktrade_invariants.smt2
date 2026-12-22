@@ -1,12 +1,12 @@
 ; KTrade Formal Verification — Z3 SMT2 Mathematical Contract Suite
 ; Proves core numeric, bounds, zero-lookahead, backtest accounting, and history invariants
-; across ALL mathematical integers (`QF_NIA` / `QF_LIA`). Every check negates the property;
+; over the stated bounded and unbounded integer domains (`QF_NIA` / `QF_LIA`). Every check negates the property;
 ; `unsat` proves NO counterexample exists anywhere in the domain.
 
 (set-logic QF_NIA)
 
 ; ── Theorem 1: BarStore Binary Search Midpoint Overflow-Freedom & Progress ──
-; Anchored to src/data/bar_store.k:22-34 (`bar_store_lower_bound`)
+; Anchored to src/data/bar_store.k (`bar_store_lower_bound`)
 (push)
 (declare-const lo Int)
 (declare-const hi Int)
@@ -26,7 +26,7 @@
 (pop)
 
 ; ── Theorem 2: Historical Scrollback Prepend Strict Monotonicity ──
-; Anchored to src/data/bar_store.k:150-175 (`bar_store_prepend`)
+; Anchored to src/data/bar_store.k (`bar_store_prepend`)
 (push)
 (declare-const older_prev Int)
 (declare-const older_last Int)
@@ -46,7 +46,7 @@
 (pop)
 
 ; ── Theorem 3: Bar Replay Zero-Lookahead Under Concurrent Live WebSocket Appends ──
-; Anchored to src/core/replay/replay.k:73 (`replay_visible_slice`) & src/ui/workspace_state.k:750 (`ws_apply_live_kline`)
+; Anchored to src/core/replay/replay.k (`replay_visible_slice`) & src/ui/workspace_state.k (`ws_apply_live_kline`)
 (push)
 (declare-const total_bars Int)
 (declare-const cut_idx Int)
@@ -67,7 +67,8 @@
 (pop)
 
 ; ── Theorem 4: Strategy Backtest Accounting Bounds & Drawdown Monotonicity ──
-; Anchored to src/core/scripting/engine.k:477-535 (`run_strategy_backtest`)
+; Integer basis-point abstraction, not a proof of IEEE-754 rounding.
+; Anchored to src/core/scripting/engine.k (`run_strategy_backtest`)
 (push)
 (declare-const eq Int)
 (declare-const pk Int)
@@ -100,7 +101,7 @@
 (pop)
 
 ; ── Theorem 5: Drawing Undo/Redo Bounded History Stack Conservation ──
-; Anchored to src/core/drawings/drawings.k:223-254 (`store_push_undo`, `store_undo`, `store_redo`)
+; Anchored to src/core/drawings/drawings.k (`store_push_undo`, `store_undo`, `store_redo`)
 (push)
 (declare-const u Int)
 (declare-const r Int)
@@ -123,13 +124,14 @@
   (< nu 0) (> nu 32)
   (< nr 0) (> nr 32)
   (and (= op 0) (not (= nr 0)))
+  (and (<= (+ u r) 32) (> (+ nu nr) 32))
   (and (= op 1) (> u 0) (< r 32) (not (= (+ nu nr) (+ u r))))
   (and (= op 2) (> r 0) (< u 32) (not (= (+ nu nr) (+ u r))))))
 (check-sat)
 (pop)
 
 ; ── Theorem 6: Popover / Viewport Clamp Containment ──
-; Anchored to src/ui/overlays.k:253 (`DrawingFlyout` Y clamp) & `ContextMenu` X/Y clamp
+; Anchored to src/ui/overlays.k (`DrawingFlyout` Y clamp) & `ContextMenu` X/Y clamp
 (push)
 (declare-const vmin Int)
 (declare-const vmax Int)
@@ -143,5 +145,44 @@
 (assert (or
   (< clamped vmin)
   (> (+ clamped len) vmax)))
+(check-sat)
+(pop)
+
+; ── Theorem 7: Validated integer Pine periods keep the WMA product within i64 ──
+; Anchored to eval_period and ta_wma. The integer abstraction starts after
+; rejecting fractional and non-finite values in the script engine.
+(push)
+(declare-const period Int)
+(assert (and (<= 1 period) (<= period 2147483647)))
+(define-fun product () Int (* period (+ period 1)))
+(assert (or (<= product 0) (> product 9223372036854775807)))
+(check-sat)
+(pop)
+
+; ── Theorem 8: Rebased raw/display bar spans stay packed without overwriting unread bars ──
+; Anchored to resize_bar_slot. The allocation must fit signed i64. The two
+; traversal orders preserve every unread element during an overlapping move.
+(push)
+(declare-const start Int)
+(declare-const old Int)
+(declare-const count Int)
+(declare-const size Int)
+(declare-const src Int)
+(assert (and (<= 0 start) (<= 0 old) (<= 0 count)))
+(assert (<= (+ start old) src))
+(assert (< src size))
+(assert (<= size 9223372036854775807))
+(assert (<= (+ (- size old) count) 9223372036854775807))
+(define-fun delta () Int (- count old))
+(define-fun dest () Int (+ src delta))
+(define-fun next_size () Int (+ size delta))
+(assert (or
+  (< dest (+ start count))
+  (>= dest next_size)
+  (and (= src (+ start old)) (not (= dest (+ start count))))
+  (and (= src (- size 1)) (not (= dest (- next_size 1))))
+  (and (> count old) (<= dest src))
+  (and (< count old) (>= dest src))
+  (and (= count old) (not (= dest src)))))
 (check-sat)
 (pop)

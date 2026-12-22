@@ -1,0 +1,17 @@
+{
+  "specs/tla/KTradeSync.frozen": "583f8da92096eb797c01d029c22a04e9ad7e3feda36442ca513606898b26eacc",
+  "specs/tla/KTradeSync.tla": "c8277fea79541f54142a5307fbcd4eeaf3ac0a20aaacd4b706a791ae863c318e",
+  "src/core/drawings/drawings.k": "4b0d073442de7404b198838c0f00d10bc90da3aec6c9d01ad9f3fa9a4eda1d56",
+  "src/core/indicators/math_ops.k": "4fec70938832bf6f489d0b42eafbd269cb886d01842f1f2edf16563ba6533aa7",
+  "src/core/model/ohlcv.k": "73d4000cd6e8089bee582414bfd5f2e0d135e05f681d38783efd78abc037f639",
+  "src/core/replay/replay.k": "d641bacd24ce37723d169ada5d6a404a1c1c897200724458c6fc84736bc7a7f5",
+  "src/core/scripting/engine.k": "f0b984558a56a60ba3375fa9978dd69b2450724a7e6e9d4f35a4743d3da141a6",
+  "src/core/storage/persistence.k": "4e5f82ecbfea00932bc9df84280dea943a2782a29edc687e58a178e1768da3d2",
+  "src/data/bar_store.k": "aaeab107ae3f5ecec64c59de83bb8cb7b8480e2c8bdc8a537a6c22ab1f54d14a",
+  "src/data/live_providers.k": "de36ab1f2971c379f27d21371f4900cf5602165bdb9595979f9fb329650e8b01",
+  "src/data/ws_stream.k": "3017169914b3f8701b6c38f6e548369c3a94a6aa7c55b0ca26a3c67c767f44f5",
+  "src/ui/app_controller.k": "19a00c4079a6c935b4b76b75ecdbfb83bd7709826bb089cc02b6f035574a3265",
+  "src/ui/overlays.k": "ca0863ebd727e3c0e81b55d7e7d2063d468cc629e911eecea10c60ab7bd8c42c",
+  "src/ui/workspace_state.k": "1d2a59da640ed54337a7aa4ae073e2b6418a35c9e214e62d445a06328a5ea3e3",
+  "verification/ktrade_invariants.smt2": "95a5774a566d9504ce7f452e9d6982d2d09c8366417fc0a2edf849f0817c50c4"
+}

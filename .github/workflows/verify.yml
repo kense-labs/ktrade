@@ -1,0 +1,61 @@
+name: KTrade verification
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  formal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install solvers and verify TLC
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y z3
+          mkdir -p "$HOME/.cache/model-check-design"
+          jar="$HOME/.cache/model-check-design/tla2tools-1.8.0.jar"
+          curl --fail --show-error --location --retry 3 https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar --output "$jar"
+          echo "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7  $jar" | sha256sum --check
+      - name: Exhaust both TLC graphs and check source bindings and counterexamples
+        run: make verify
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: formal-evidence
+          path: build/formal
+          if-no-files-found: error
+
+  browser-and-restart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      KTRADE_BROWSER: chromium
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare locked packages and Chromium
+        run: |
+          archive=klang-v0.8.5-linux-x64.tar.gz
+          curl --fail --show-error --location --retry 3 "https://github.com/kense-labs/klang/releases/download/v0.8.5/$archive" --output "$RUNNER_TEMP/$archive"
+          echo "c6d5d76d29825e7ca891de51f9d54642af82e2db91834b616f6d365ef9b86b89  $RUNNER_TEMP/$archive" | sha256sum --check
+          mkdir -p "$HOME/.klang/current"
+          tar -xzf "$RUNNER_TEMP/$archive" --strip-components=1 -C "$HOME/.klang/current"
+          echo "$HOME/.klang/current" >> "$GITHUB_PATH"
+          "$HOME/.klang/current/k" install --locked
+          python3 -m pip install playwright==1.56.0
+          python3 -m playwright install --with-deps chromium
+      - name: Build offline and exercise K subprocesses
+        run: make PYTHON="$(command -v python3)" audit check workspace-e2e site-e2e
+      - name: Run debug AOT suites including public REST and WebSocket feeds
+        run: make test-aot

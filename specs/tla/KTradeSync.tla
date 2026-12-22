@@ -1,5 +1,5 @@
 ------------------------- MODULE KTradeSync -------------------------
-\* sync: 7f6b37c
+\* Concrete source bindings and reviewed digests are checked in verification/run_formal.py.
 \* Models the concurrent/interleaved state machine of KTrade's:
 \*   1. Live WebSocket Kline Stream (tail update, new bar append, stale drop)
 \*   2. Left-Edge Historical Scrollback Prepend
@@ -7,16 +7,16 @@
 \*   4. Atomic Workspace Persistence (temp stage + atomic rename + mid-write crash)
 \*   5. Bounded Drawing Undo/Redo Stack
 \*
-\* anchor bars: src/ui/workspace_state.k:226@7f6b37c
-\* anchor replayActive: src/core/replay/replay.k:12@7f6b37c
-\* anchor replayCut: src/core/replay/replay.k:15@7f6b37c
-\* anchor visibleLen: src/core/replay/replay.k:73@7f6b37c
-\* anchor memVer: src/ui/workspace_state.k:263@7f6b37c
-\* anchor stagingVer: src/core/storage/persistence.k:297@7f6b37c
-\* anchor diskVer: src/core/storage/persistence.k:297@7f6b37c
+\* anchor bars: src/ui/workspace_state.k
+\* anchor replayActive: src/core/replay/replay.k
+\* anchor replayCut: src/core/replay/replay.k
+\* anchor visibleLen: src/core/replay/replay.k
+\* anchor memVer: src/ui/workspace_state.k
+\* anchor stagingVer: src/core/storage/persistence.k
+\* anchor diskVer: src/core/storage/persistence.k
 \* anchor diskCorrupt: model-only — tracks whether a mid-write crash corrupted the committed file
-\* anchor undoLen: src/core/drawings/drawings.k:84@7f6b37c
-\* anchor redoLen: src/core/drawings/drawings.k:85@7f6b37c
+\* anchor undoLen: src/core/drawings/drawings.k
+\* anchor redoLen: src/core/drawings/drawings.k
 
 EXTENDS Naturals, Sequences
 
@@ -56,7 +56,7 @@ Init ==
     /\ redoLen = 0
 
 \* 1. Live WebSocket Kline: append strictly newer bar (or update tail) while preserving Replay isolation
-\* anchor WsAppendBar: src/ui/workspace_state.k:750-776@7f6b37c
+\* anchor WsAppendBar: src/ui/workspace_state.k
 WsAppendBar ==
     /\ Len(bars) < MaxBars
     /\ LET nextT == bars[Len(bars)] + 1
@@ -66,13 +66,13 @@ WsAppendBar ==
           /\ UNCHANGED <<replayActive, replayCut, memVer, stagingVer, diskVer, diskCorrupt, undoLen, redoLen>>
 
 \* 2. Live WebSocket Kline: stale timestamp strictly older than tail is rejected (no-op)
-\* anchor WsRejectStale: src/ui/workspace_state.k:756@7f6b37c
+\* anchor WsRejectStale: src/ui/workspace_state.k
 WsRejectStale ==
     /\ Len(bars) >= 2
     /\ UNCHANGED vars
 
 \* 3. Left-Edge Historical Scrollback: prepend strictly older bar (adjusts replayCut by +1 to keep exact bar)
-\* anchor ScrollbackPrepend: src/ui/workspace_state.k:691-745@7f6b37c
+\* anchor ScrollbackPrepend: src/ui/workspace_state.k
 ScrollbackPrepend ==
     /\ Len(bars) < MaxBars
     /\ bars[1] > 1
@@ -85,7 +85,7 @@ ScrollbackPrepend ==
           /\ UNCHANGED <<replayActive, memVer, stagingVer, diskVer, diskCorrupt, undoLen, redoLen>>
 
 \* 4. Bar Replay Enter / Step Forward / Step Back / Exit
-\* anchor ReplayEnter: src/core/replay/replay.k:22-30@7f6b37c
+\* anchor ReplayEnter: src/core/replay/replay.k
 ReplayEnter ==
     /\ ~replayActive
     /\ Len(bars) >= 2
@@ -94,7 +94,7 @@ ReplayEnter ==
     /\ visibleLen' = ComputeVisible(TRUE, Len(bars), 0)
     /\ UNCHANGED <<bars, memVer, stagingVer, diskVer, diskCorrupt, undoLen, redoLen>>
 
-\* anchor ReplayStepForward: src/core/replay/replay.k:37-44@7f6b37c
+\* anchor ReplayStepForward: src/core/replay/replay.k
 ReplayStepForward ==
     /\ replayActive
     /\ replayCut + 1 < Len(bars)
@@ -102,7 +102,7 @@ ReplayStepForward ==
     /\ visibleLen' = ComputeVisible(TRUE, Len(bars), replayCut + 1)
     /\ UNCHANGED <<bars, replayActive, memVer, stagingVer, diskVer, diskCorrupt, undoLen, redoLen>>
 
-\* anchor ReplayStepBack: src/core/replay/replay.k:47-53@7f6b37c
+\* anchor ReplayStepBack: src/core/replay/replay.k
 ReplayStepBack ==
     /\ replayActive
     /\ replayCut > 0
@@ -110,7 +110,7 @@ ReplayStepBack ==
     /\ visibleLen' = ComputeVisible(TRUE, Len(bars), replayCut - 1)
     /\ UNCHANGED <<bars, replayActive, memVer, stagingVer, diskVer, diskCorrupt, undoLen, redoLen>>
 
-\* anchor ReplayExit: src/core/replay/replay.k:32-35@7f6b37c
+\* anchor ReplayExit: src/core/replay/replay.k
 ReplayExit ==
     /\ replayActive
     /\ replayActive' = FALSE
@@ -118,48 +118,52 @@ ReplayExit ==
     /\ UNCHANGED <<bars, replayCut, memVer, stagingVer, diskVer, diskCorrupt, undoLen, redoLen>>
 
 \* 5. Atomic Workspace Persistence: mutate in-memory -> stage temp file -> atomic rename OR mid-stage crash
-\* anchor PersistMutate: src/ui/app_controller.k:867@7f6b37c
+\* anchor PersistMutate: src/ui/app_controller.k
 PersistMutate ==
     /\ memVer < MaxDiskVer
     /\ memVer' = memVer + 1
     /\ UNCHANGED <<bars, replayActive, replayCut, visibleLen, stagingVer, diskVer, diskCorrupt, undoLen, redoLen>>
 
-\* anchor PersistStageTemp: src/core/storage/persistence.k:297@7f6b37c
+\* anchor PersistStageTemp: src/core/storage/persistence.k
 PersistStageTemp ==
     /\ stagingVer = 0
     /\ diskVer < memVer
     /\ stagingVer' = memVer
     /\ UNCHANGED <<bars, replayActive, replayCut, visibleLen, memVer, diskVer, diskCorrupt, undoLen, redoLen>>
 
-\* anchor PersistAtomicRename: src/core/storage/persistence.k:297@7f6b37c
+\* A staged revision is newer than diskVer. Staging a duplicate
+\* would leave no pending write for the completion actions.
+CanSettle == stagingVer > diskVer
+
+\* anchor PersistAtomicRename: src/core/storage/persistence.k
 PersistAtomicRename ==
-    /\ stagingVer > 0
+    /\ CanSettle
     /\ diskVer' = stagingVer
     /\ stagingVer' = 0
     /\ UNCHANGED <<bars, replayActive, replayCut, visibleLen, memVer, diskCorrupt, undoLen, redoLen>>
 
 \* anchor PersistCrashMidStage: model-only — simulates process kill after writing temp file before atomic rename
 PersistCrashMidStage ==
-    /\ stagingVer > 0
+    /\ CanSettle
     /\ stagingVer' = 0
     /\ UNCHANGED <<bars, replayActive, replayCut, visibleLen, memVer, diskVer, diskCorrupt, undoLen, redoLen>>
 
 \* 6. Bounded Drawing Undo / Redo Stack
-\* anchor DrawPush: src/core/drawings/drawings.k:223-231@7f6b37c
+\* anchor DrawPush: src/core/drawings/drawings.k
 DrawPush ==
     /\ undoLen < MaxHist
     /\ undoLen' = undoLen + 1
     /\ redoLen' = 0
     /\ UNCHANGED <<bars, replayActive, replayCut, visibleLen, memVer, stagingVer, diskVer, diskCorrupt>>
 
-\* anchor DrawUndo: src/core/drawings/drawings.k:234-243@7f6b37c
+\* anchor DrawUndo: src/core/drawings/drawings.k
 DrawUndo ==
     /\ undoLen > 0
     /\ undoLen' = undoLen - 1
     /\ redoLen' = IF redoLen < MaxHist THEN redoLen + 1 ELSE MaxHist
     /\ UNCHANGED <<bars, replayActive, replayCut, visibleLen, memVer, stagingVer, diskVer, diskCorrupt>>
 
-\* anchor DrawRedo: src/core/drawings/drawings.k:245-254@7f6b37c
+\* anchor DrawRedo: src/core/drawings/drawings.k
 DrawRedo ==
     /\ redoLen > 0
     /\ redoLen' = redoLen - 1
@@ -208,5 +212,15 @@ AtomicPersistenceValid ==
 
 UndoRedoBounded ==
     (undoLen <= MaxHist) /\ (redoLen <= MaxHist)
+
+HistoryConserved ==
+    undoLen + redoLen <= MaxHist
+
+\* With weak fairness of either completion outcome, a staged operation
+\* cannot remain outstanding forever. Failure is allowed, not durability
+\* of every in-memory change. Spec still explores all interleavings.
+PersistenceProgress ==
+    WF_vars(PersistAtomicRename \/ PersistCrashMidStage)
+    => [](stagingVer > 0 => <> (stagingVer = 0))
 
 =============================================================================
