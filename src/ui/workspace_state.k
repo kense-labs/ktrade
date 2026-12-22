@@ -5,6 +5,7 @@
 namespace kt_ui;
 
 import std;
+import os;
 import math;
 import src.core.theme.palette;
 import src.core.theme.tokens;
@@ -812,8 +813,7 @@ fn ws_capture_persisted(app: const WorkspaceApp&, st: kt_store::PersistedState&)
     let acnt = min(app.alerts.len, 16);
     st.alert_count = acnt as i32;
     for i in 0..acnt {
-        st.alert_prices[i] = app.alerts[i].price;
-        st.alert_above[i] = app.alerts[i].above;
+        st.alerts[i] = app.alerts[i];
     }
 }
 
@@ -853,10 +853,9 @@ fn ws_apply_persisted(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena&, 
     app.alerts.clear();
     let acnt = clamp(st.alert_count, 0, 16);
     for i in 0..acnt {
-        var al = kt_model::PriceAlert { id: app.next_alert_id, price: st.alert_prices[i], above: st.alert_above[i], active: true, .. };
+        var al = st.alerts[i];
+        al.id = app.next_alert_id;
         app.next_alert_id += 1;
-        kt_model::copy_str32(al.symbol, app.cells[0].symbol.ticker[..]);
-        kt_model::copy_str64(al.note, "Saved Price Alert");
         app.alerts.push(al);
     }
 }
@@ -873,7 +872,14 @@ fn ws_save_workspace(app: WorkspaceApp&, drawings: const kt_draw::DrawingStore&)
 fn ws_load_workspace(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena&, drawings: kt_draw::DrawingStore&) -> bool {
     if !app.persist_enabled || app.persist_path.len == 0 { return false; }
     var st = kt_store::PersistedState { .. };
-    if !kt_store::load_workspace_file(app.persist_path[..], st, drawings) { return false; }
+    if !kt_store::load_workspace_file(app.persist_path[..], st, drawings) {
+        // Never replace a corrupt or newer workspace with defaults during auto-save on exit.
+        if file_exists(app.persist_path[..]) {
+            app.persist_enabled = false;
+            ws_toast(app, "Workspace unreadable. Auto-save disabled.");
+        }
+        return false;
+    }
     ws_apply_persisted(app, ind_arena, st);
     app.persist_dirty = false;
     true

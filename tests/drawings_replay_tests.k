@@ -119,11 +119,36 @@ fn test_large_history_roundtrip() {
     assert(store.selected_id == 5 && store.items[4].selected);
 }
 
+fn test_drawing_limits_and_empty_load() {
+    var store = kt_draw::DrawingStore { .. };
+    var item = kt_draw::Drawing { anchor_count: 1, .. };
+    item.kind_id.append("callout");
+    var empty: u8[>..] = [];
+    kt_draw::serialize_drawings_json(store, empty);
+    for i in 0..kt_draw::MAX_DRAWINGS {
+        assert(kt_draw::store_add(store, item) == i + 1);
+    }
+    let rev = store.revision;
+    assert(kt_draw::store_add(store, item) == 0 && store.revision == rev);
+    var buf: u8[>..] = [];
+    kt_draw::serialize_drawings_json(store, buf);
+    assert(kt_draw::deserialize_drawings_json(buf[..], store) == kt_draw::MAX_DRAWINGS);
+    assert(store.undo_stack.len == 0 && store.undo_items.len == 0);
+    assert(kt_draw::deserialize_drawings_json(empty[..], store) == 0);
+    assert(store.items.len == 0 && store.next_id == 1 && !kt_draw::store_undo(store));
+    item.id = 9223372036854775807;
+    assert(kt_draw::store_add(store, item) == 0 && store.items.len == 0);
+    item.id = 1;
+    assert(kt_draw::store_add(store, item) == 1);
+    assert(kt_draw::store_add(store, item) == 0 && store.items.len == 1);
+}
+
 fn main() {
+    test_drawing_limits_and_empty_load();
     test_large_history_roundtrip();
     test_tick_count_rounding();
     test_channel_byte();
     test_79_drawing_catalog_and_history();
     test_replay_and_heatmap();
-    write_stdout("drawings_replay_tests passed (5/5)\n");
+    write_stdout("drawings_replay_tests passed (6/6)\n");
 }

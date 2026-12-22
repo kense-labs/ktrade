@@ -8,6 +8,7 @@
 namespace kt_draw;
 
 import std;
+import json;
 import math;
 import src.core.theme.palette;
 import src.core.model.ohlcv;
@@ -264,6 +265,12 @@ fn store_redo(st: DrawingStore&) -> bool {
 }
 
 fn store_add(st: DrawingStore&, d: Drawing) -> i64 {
+    if st.items.len >= MAX_DRAWINGS || st.next_id >= 9223372036854775807 || d.id >= 9223372036854775807 { return 0; }
+    if d.id > 0 {
+        for existing in st.items {
+            if existing.id == d.id { return 0; }
+        }
+    }
     store_push_undo(st);
     var item = d;
     if item.id <= 0 {
@@ -345,9 +352,9 @@ fn serialize_drawings_json(st: const DrawingStore&, out: u8[>..]&) {
         let d = st.items[i];
         out.append("{\"id\":");
         format(out, d.id);
-        out.append(",\"type\":\"");
-        out.append(d.kind_id[..]);
-        out.append("\",\"pane\":");
+        out.append(",\"type\":");
+        json::format_string(out, d.kind_id[..]);
+        out.append(",\"pane\":");
         format(out, d.pane_id);
         out.append(",\"anchors\":[");
         for a in 0..(d.anchor_count as i64) {
@@ -362,133 +369,88 @@ fn serialize_drawings_json(st: const DrawingStore&, out: u8[>..]&) {
         out.append(if d.visible { "true" } else { "false" });
         out.append(",\"locked\":");
         out.append(if d.locked { "true" } else { "false" });
-        out.append(",\"text\":\"");
-        out.append(d.text[..]);
-        out.append("\"}");
+        out.append(",\"text\":");
+        json::format_string(out, d.text[..]);
+        out.push('}');
     }
     out.append("]}");
 }
 
-// Parse JSON produced by `serialize_drawings_json` back into `DrawingStore` (round-trip persistence)
-fn parse_i64_at(s: const u8[:], pos: i64&) -> i64 {
-    var p = pos;
-    while p < s.len && (s[p] == ' ' || s[p] == ':' || s[p] == ',') { p += 1; }
-    var neg = false;
-    if p < s.len && s[p] == '-' { neg = true; p += 1; }
-    var v: i64 = 0;
-    while p < s.len && s[p] >= '0' && s[p] <= '9' {
-        v = v * 10 + ((s[p] - '0'));
-        p += 1;
-    }
-    pos = p;
-    if neg { -v } else { v }
+// Version 1 has a fixed set of required fields. Checking both the count
+// and every typed member rejects duplicate keys and partially decoded records.
+fn object_fields(n: json::Node?) -> i64 {
+    guard n else { return -1; }
+    match n.val { Obj o => o.count, _ => -1 }
 }
 
-fn parse_f64_at(s: const u8[:], pos: i64&) -> f64 {
-    var p = pos;
-    while p < s.len && (s[p] == ' ' || s[p] == ':' || s[p] == ',') { p += 1; }
-    var neg = false;
-    if p < s.len && s[p] == '-' { neg = true; p += 1; }
-    var v: f64 = 0.0;
-    while p < s.len && s[p] >= '0' && s[p] <= '9' {
-        v = v * 10.0 + ((s[p] - '0'));
-        p += 1;
-    }
-    if p < s.len && s[p] == '.' {
-        p += 1;
-        var frac = 0.1;
-        while p < s.len && s[p] >= '0' && s[p] <= '9' {
-            v += ((s[p] - '0')) * frac;
-            frac *= 0.1;
-            p += 1;
+fn array_size(n: json::Node?) -> i64 {
+    guard n else { return -1; }
+    match n.val { Arr a => a.count, _ => -1 }
+}
+
+fn load_drawings_node(root: json::Node?, st: DrawingStore&) -> bool {
+    let version, ok = json::as_i64(json::member(root, "version"));
+    if !ok || version != 1 || object_fields(root) != 2 { return false; }
+    let arr = json::member(root, "drawings");
+    guard arr else { return false; }
+    if array_size(arr) < 0 || array_size(arr) > MAX_DRAWINGS { return false; }
+    var pending: Drawing[>..] = [];
+    var next_id: i64 = 1;
+    var row = arr.first;
+    while row {
+        if object_fields(row) != 7 { return false; }
+        let id, id_ok = json::as_i64(json::member(row, "id"));
+        if !id_ok || id <= 0 || id >= 9223372036854775807 { return false; }
+        for prior in pending {
+            if prior.id == id { return false; }
         }
-    }
-    pos = p;
-    if neg { -v } else { v }
-}
-
-fn find_key_after(s: const u8[:], from: i64, limit: i64, key: const u8[:]) -> i64 {
-    if key.len == 0 || from + key.len > limit { return -1; }
-    for i in from..(limit - key.len + 1) {
-        var ok = true;
-        for j in 0..key.len {
-            if s[i + j] != key[j] { ok = false; break; }
+        let kind, kind_ok = json::as_string(json::member(row, "type"));
+        let text, text_ok = json::as_string(json::member(row, "text"));
+        let pane, pane_ok = json::as_i64(json::member(row, "pane"));
+        let visible, vis_ok = json::as_bool(json::member(row, "visible"));
+        let locked, lock_ok = json::as_bool(json::member(row, "locked"));
+        if !kind_ok || kind.len == 0 || kind.len > 32 || !text_ok || text.len > 64 { return false; }
+        if !pane_ok || pane < 0 || pane > 2147483647 || !vis_ok || !lock_ok { return false; }
+        var d = Drawing { id: id, pane_id: pane as i32, visible: visible, locked: locked, .. };
+        d.kind_id.append(kind);
+        d.text.append(text);
+        let spec, known = find_tool_spec(kind);
+        if known { d.color = spec.def_color; d.fill_color = spec.def_color; }
+        let anchors = json::member(row, "anchors");
+        guard anchors else { return false; }
+        if array_size(anchors) < 1 || array_size(anchors) > MAX_DRAWING_ANCHORS { return false; }
+        var point = anchors.first;
+        while point {
+            let t, t_ok = json::as_i64(json::member(point, "t"));
+            let price, p_ok = json::as_f64(json::member(point, "p"));
+            if object_fields(point) != 2 || !t_ok || !p_ok || !is_finite(price) { return false; }
+            d.anchors[d.anchor_count] = DrawingAnchor { time_ms: t, price: price };
+            d.anchor_count += 1;
+            point .= point.next;
         }
-        if ok { return i + key.len; }
+        next_id = max(next_id, id + 1);
+        pending.push(d);
+        row .= row.next;
     }
-    -1
-}
 
-fn deserialize_drawings_json(json: const u8[:], st: DrawingStore&) -> i64 {
+    // Commit only after validating every row. History belongs to the old document.
     st.items.clear();
+    st.items.append(pending[..]);
+    st.next_id = next_id;
     st.selected_id = 0;
-    var loaded: i64 = 0;
-    let arr_pos = find_key_after(json, 0, json.len, "\"drawings\":[");
-    if arr_pos < 0 { return 0; }
-    var p = arr_pos;
-    while p < json.len {
-        let id_k = find_key_after(json, p, json.len, "\"id\":");
-        if id_k < 0 { break; }
-        let next_k = find_key_after(json, id_k, json.len, "\"id\":");
-        let obj_end = if next_k >= 0 { next_k - 5 } else { json.len };
-
-        var d = Drawing { visible: true, .. };
-        var vp = id_k;
-        d.id = parse_i64_at(json, vp);
-
-        let tk = find_key_after(json, id_k, obj_end, "\"type\":\"");
-        if tk >= 0 {
-            var te = tk;
-            while te < obj_end && json[te] != '"' { te += 1; }
-            kt_model::copy_str32(d.kind_id, json[tk..te]);
-            let sp, ok = find_tool_spec(d.kind_id[..]);
-            if ok { d.color = sp.def_color; d.fill_color = sp.def_color; }
-        }
-
-        let pk = find_key_after(json, id_k, obj_end, "\"pane\":");
-        if pk >= 0 { var pp = pk; d.pane_id = parse_i64_at(json, pp) as i32; }
-
-        let ak = find_key_after(json, id_k, obj_end, "\"anchors\":[");
-        if ak >= 0 {
-            var ap = ak;
-            var aend = ak;
-            while aend < obj_end && json[aend] != ']' { aend += 1; }
-            var ac: i32 = 0;
-            while ap < aend && ac < 16 {
-                let tpos = find_key_after(json, ap, aend, "\"t\":");
-                if tpos < 0 { break; }
-                var tp = tpos;
-                let t_ms = parse_i64_at(json, tp);
-                let ppos = find_key_after(json, tp, aend, "\"p\":");
-                if ppos < 0 { break; }
-                var prp = ppos;
-                let pr = parse_f64_at(json, prp);
-                d.anchors[ac] = DrawingAnchor { time_ms: t_ms, price: pr };
-                ac += 1;
-                ap = prp;
-            }
-            d.anchor_count = ac;
-        }
-
-        let vk = find_key_after(json, id_k, obj_end, "\"visible\":");
-        if vk >= 0 && vk + 4 <= obj_end { d.visible = (json[vk] == 't'); }
-        let lk = find_key_after(json, id_k, obj_end, "\"locked\":");
-        if lk >= 0 && lk + 4 <= obj_end { d.locked = (json[lk] == 't'); }
-
-        let txk = find_key_after(json, id_k, obj_end, "\"text\":\"");
-        if txk >= 0 {
-            var txe = txk;
-            while txe < obj_end && json[txe] != '"' { txe += 1; }
-            kt_model::copy_str64(d.text, json[txk..txe]);
-        }
-
-        if d.kind_id.len > 0 && d.anchor_count > 0 {
-            if d.id >= st.next_id { st.next_id = d.id + 1; }
-            st.items.push(d);
-            loaded += 1;
-        }
-        p = obj_end;
-    }
+    st.undo_stack.clear();
+    st.redo_stack.clear();
+    st.undo_items.clear();
+    st.redo_items.clear();
+    st.is_drawing = false;
     st.revision += 1;
-    loaded
+    true
+}
+
+fn deserialize_drawings_json(raw: const u8[:], st: DrawingStore&) -> i64 {
+    var nodes: json::Node[>..] = [];
+    var decoded: u8[>..] = [];
+    let root, _ = json::parse(raw, nodes, decoded);
+    if !load_drawings_node(root, st) { return 0; }
+    st.items.len
 }

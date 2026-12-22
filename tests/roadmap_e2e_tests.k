@@ -22,18 +22,23 @@ fn test_atomic_persistence_roundtrip() {
     app.cells[0].show_vpvr = true;
     app.fav_drawings[5] = true;
     app.fav_drawings[67] = true;
+    app.alerts[0].active = false;
+    app.alerts[0].triggered = true;
     let alerts_before = app.alerts.len;
     kt_ui::ws_add_quick_alert(app);
     assert(app.alerts.len == alerts_before + 1);
 
     var d = kt_draw::Drawing { anchor_count: 2, color: kt_theme::col_bullish(), visible: true, .. };
     kt_model::copy_str32(d.kind_id, "callout");
-    kt_model::copy_str64(d.text, "Key Resistance");
+    kt_model::copy_str64(d.text, "Key Resistance \"A\" \\ line\n交易");
     d.anchors[0] = kt_draw::DrawingAnchor { time_ms: 1700000000000, price: 3200.5 };
     d.anchors[1] = kt_draw::DrawingAnchor { time_ms: 1700086400000, price: 3450.25 };
     let _ = kt_draw::store_add(drawings, d);
 
-    let tmp_path = "/tmp/ktrade_e2e_workspace.json";
+    var directory: u8[>..] = [];
+    assert(create_temp_dir("ktrade-workspace-", directory));
+    defer { let _ = remove_dir_all(directory[..]); }
+    let tmp_path = str(directory[..], "/workspace.json");
     app.persist_path.clear(); app.persist_path.append(tmp_path);
     app.persist_enabled = true;
     assert(kt_ui::ws_save_workspace(app, drawings));
@@ -59,15 +64,42 @@ fn test_atomic_persistence_roundtrip() {
     assert(app2.cells[0].show_vpvr);
     assert(app2.fav_drawings[5] && app2.fav_drawings[67] && !app2.fav_drawings[6]);
     assert(app2.alerts.len == alerts_before + 1);
+    assert(app2.alerts[0].symbol[..] == "BTCUSDT" && app2.alerts[1].symbol[..] == "ETHUSDT");
+    assert(!app2.alerts[0].active && app2.alerts[0].triggered);
+    assert(app2.alerts[0].note[..] == app.alerts[0].note[..]);
+    for i in 0..20 { kt_ui::ws_add_quick_alert(app2); }
+    assert(app2.alerts.len == 16 && app2.next_alert_id == 18);
     assert(drawings2.items.len == 1);
     assert(drawings2.items[0].kind_id[..] == "callout");
 
     // Corrupted JSON safety check: must fail closed and leave state untouched
-    let bad_path = "/tmp/ktrade_e2e_corrupt.json";
+    let bad_path = str(directory[..], "/corrupt.json");
     assert(write_file(bad_path, "{\"version\":1,\"dark\":tru"));
     var bad_st = kt_store::PersistedState { .. };
     var bad_dr = kt_draw::DrawingStore { .. };
     assert(!kt_store::load_workspace_file(bad_path, bad_st, bad_dr));
+    assert(drawings2.items[0].text[..] == d.text[..]);
+    bad_st.grid_rows = 3;
+    let _ = kt_draw::store_add(bad_dr, d);
+    assert(write_file(bad_path, "{\"version\":1,\"dark\":tru}"));
+    assert(!kt_store::load_workspace_file(bad_path, bad_st, bad_dr));
+    assert(write_file(bad_path, "{\"version\":1,\"rows\":9999999999999999999999999999}"));
+    assert(!kt_store::load_workspace_file(bad_path, bad_st, bad_dr));
+    assert(bad_st.grid_rows == 3 && bad_dr.items.len == 1);
+    assert(bad_dr.items[0].text[..] == d.text[..] && bad_dr.undo_stack.len == 1);
+    // The second drawing fails validation after a valid first row and all settings.
+    var good: u8[>..] = [];
+    assert(read_file(tmp_path, good));
+    let invalid = str(good[0..(good.len - 3)], ",{}]}}");
+    assert(!kt_store::deserialize_workspace_json(invalid, bad_st, bad_dr));
+    assert(bad_st.grid_rows == 3 && bad_dr.undo_stack.len == 1 && bad_dr.items.len == 1);
+    app2.persist_path.clear();
+    app2.persist_path.append(bad_path);
+    assert(!kt_ui::ws_load_workspace(app2, arena2, drawings2));
+    assert(!kt_ui::ws_save_workspace(app2, drawings2));
+    var preserved: u8[>..] = [];
+    assert(read_file(bad_path, preserved));
+    assert(preserved[..] == "{\"version\":1,\"rows\":9999999999999999999999999999}");
     let _ = delete_file(tmp_path);
     let _ = delete_file(bad_path);
 }

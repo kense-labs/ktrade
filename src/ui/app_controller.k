@@ -787,6 +787,7 @@ fn ws_dispatch_hit(
                         copy.anchors[a].price *= 1.004;
                     }
                     let nid = kt_draw::store_add(drawings, copy);
+                    if nid == 0 { ws_toast(app, "Drawing limit reached"); break; }
                     kt_draw::store_select(drawings, nid);
                     ws_toast(app, "Cloned Drawing");
                     break;
@@ -887,6 +888,7 @@ fn ws_dispatch_hit(
 }
 
 fn ws_add_quick_alert(app: WorkspaceApp&) {
+    if app.alerts.len >= 16 { ws_toast(app, "Alert limit reached"); return; }
     let cell = app.cells[app.active_cell];
     let dsl = app.disp_bars[cell.disp_start..(cell.disp_start + cell.disp_len)];
     let p = if dsl.len > 0 { dsl[dsl.len - 1].close * 1.01 } else { 100.0 };
@@ -1262,7 +1264,8 @@ fn ws_on_mouse_down(
             dr.anchors[1] = kt_draw::DrawingAnchor { time_ms: t, price: p };
             if spec.anchors_req == 1 {
                 let id = kt_draw::store_add(drawings, dr);
-                kt_draw::store_select(drawings, id);
+                if id == 0 { ws_toast(app, "Drawing limit reached"); }
+                else { kt_draw::store_select(drawings, id); }
                 if !drawings.stay_in_mode { drawings.armed_tool.clear(); }
             } else {
                 drawings.draft = dr;
@@ -1277,7 +1280,8 @@ fn ws_on_mouse_down(
                 drawings.draft.anchor_count += 1;
             } else {
                 let id = kt_draw::store_add(drawings, drawings.draft);
-                kt_draw::store_select(drawings, id);
+                if id == 0 { ws_toast(app, "Drawing limit reached"); }
+                else { kt_draw::store_select(drawings, id); }
                 drawings.is_drawing = false;
                 if !drawings.stay_in_mode { drawings.armed_tool.clear(); }
             }

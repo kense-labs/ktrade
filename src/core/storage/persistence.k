@@ -5,6 +5,7 @@
 namespace kt_store;
 
 import std;
+import json;
 import os;
 import math;
 import src.core.model.ohlcv;
@@ -27,8 +28,7 @@ struct PersistedState {
     show_grid_h:      bool = true,
     show_watermark:   bool = true,
     fav_drawings:     bool[96] = [false; 96],
-    alert_prices:     f64[16] = [0.0; 16],
-    alert_above:      bool[16] = [true; 16],
+    alerts:           kt_model::PriceAlert[16] = [kt_model::PriceAlert { .. }; 16],
     alert_count:      i32 = 0,
 }
 
@@ -52,13 +52,6 @@ fn parent_dir_of(path: const u8[:], out: u8[>..]&) -> bool {
     true
 }
 
-fn append_json_escaped(out: u8[>..]&, s: const u8[:]) {
-    for ch in s {
-        if ch == '"' || ch == '\\' || ch < 32 { out.push('_'); }
-        else { out.push(ch); }
-    }
-}
-
 fn append_bool(out: u8[>..]&, v: bool) {
     if v { out.append("true"); } else { out.append("false"); }
 }
@@ -67,17 +60,17 @@ fn serialize_workspace_json(st: const PersistedState&, drawings: const kt_draw::
     out.clear();
     out.append("{\"version\":1,\"dark\":");
     append_bool(out, st.dark_theme);
-    out.append(",\"locale\":\"");
-    append_json_escaped(out, st.locale_code[..]);
-    out.append("\",\"rows\":");
+    out.append(",\"locale\":");
+    json::format_string(out, st.locale_code[..]);
+    out.append(",\"rows\":");
     format(out, clamp(st.grid_rows, 1, 4));
     out.append(",\"cols\":");
     format(out, clamp(st.grid_cols, 1, 4));
-    out.append(",\"symbol\":\"");
-    append_json_escaped(out, st.active_symbol[..]);
-    out.append("\",\"tf\":\"");
-    append_json_escaped(out, st.active_timeframe[..]);
-    out.append("\",\"style\":");
+    out.append(",\"symbol\":");
+    json::format_string(out, st.active_symbol[..]);
+    out.append(",\"tf\":");
+    json::format_string(out, st.active_timeframe[..]);
+    out.append(",\"style\":");
     format(out, clamp(st.price_style_ord, 0, 9));
     out.append(",\"tz\":");
     format(out, clamp(st.tz_idx, 0, 5));
@@ -111,9 +104,17 @@ fn serialize_workspace_json(st: const PersistedState&, drawings: const kt_draw::
     for i in 0..ac {
         if i > 0 { out.push(','); }
         out.append("{\"p\":");
-        format(out, st.alert_prices[i]);
+        format(out, st.alerts[i].price);
         out.append(",\"a\":");
-        append_bool(out, st.alert_above[i]);
+        append_bool(out, st.alerts[i].above);
+        out.append(",\"symbol\":");
+        json::format_string(out, st.alerts[i].symbol[..]);
+        out.append(",\"note\":");
+        json::format_string(out, st.alerts[i].note[..]);
+        out.append(",\"active\":");
+        append_bool(out, st.alerts[i].active);
+        out.append(",\"triggered\":");
+        append_bool(out, st.alerts[i].triggered);
         out.push('}');
     }
 
@@ -125,163 +126,103 @@ fn serialize_workspace_json(st: const PersistedState&, drawings: const kt_draw::
     out.push('}');
 }
 
-fn find_key_span(json: const u8[:], from: i64, limit: i64, key: const u8[:]) -> i64 {
-    if key.len == 0 || from + key.len > limit { return -1; }
-    var i = from;
-    while i + key.len <= limit {
-        var ok = true;
-        for j in 0..key.len {
-            if json[i + j] != key[j] { ok = false; break; }
-        }
-        if ok { return i + key.len; }
-        i += 1;
-    }
-    -1
-}
-
-fn parse_bool_at(s: const u8[:], pos: i64) -> bool, bool {
-    var p = pos;
-    while p < s.len && (s[p] == ' ' || s[p] == ':' || s[p] == '\t') { p += 1; }
-    if p + 4 <= s.len && s[p..p + 4] == "true" { return true, true; }
-    if p + 5 <= s.len && s[p..p + 5] == "false" { return false, true; }
-    return false, false;
-}
-
-fn parse_str_at(s: const u8[:], pos: i64, out: u8[>..]&, max_len: i64) -> bool {
-    var p = pos;
-    while p < s.len && (s[p] == ' ' || s[p] == ':' || s[p] == '\t') { p += 1; }
-    if p >= s.len || s[p] != '"' { return false; }
-    p += 1;
-    let st = p;
-    while p < s.len && s[p] != '"' { p += 1; }
-    if p >= s.len { return false; }
-    out.clear();
-    out.append(s[st..min(p, st + max_len)]);
-    true
-}
-
-fn parse_int_at(s: const u8[:], pos: i64) -> i64, bool {
-    var p = pos;
-    while p < s.len && (s[p] == ' ' || s[p] == ':' || s[p] == '\t') { p += 1; }
-    var neg = false;
-    if p < s.len && s[p] == '-' { neg = true; p += 1; }
-    var v: i64 = 0;
-    var any = false;
-    while p < s.len && s[p] >= '0' && s[p] <= '9' {
-        v = v * 10 + (s[p] - '0');
-        any = true;
-        p += 1;
-    }
-    if !any { return 0, false; }
-    return if neg { -v } else { v }, true;
-}
-
-fn deserialize_workspace_json(json: const u8[:], st: PersistedState&, drawings: kt_draw::DrawingStore&) -> bool {
-    if json.len < 16 || json[0] != '{' || json[json.len - 1] != '}' { return false; }
-    let vp = find_key_span(json, 0, json.len, "\"version\"");
-    if vp < 0 { return false; }
-    let ver, vok = parse_int_at(json, vp);
-    if !vok || ver != 1 { return false; }
+fn deserialize_workspace_json(raw: const u8[:], st: PersistedState&, drawings: kt_draw::DrawingStore&) -> bool {
+    var nodes: json::Node[>..] = [];
+    var decoded: u8[>..] = [];
+    let root, _ = json::parse(raw, nodes, decoded);
+    guard root else { return false; }
+    let version, version_ok = json::as_i64(json::member(root, "version"));
+    if !version_ok || version != 1 || kt_draw::object_fields(root) != 18 { return false; }
 
     var next = PersistedState { .. };
-    next.schema_version = 1;
+    let dark, dark_ok = json::as_bool(json::member(root, "dark"));
+    if !dark_ok { return false; }
+    next.dark_theme = dark;
+    let vol, vol_ok = json::as_bool(json::member(root, "vol"));
+    if !vol_ok { return false; }
+    next.show_volume = vol;
+    let vpvr, vpvr_ok = json::as_bool(json::member(root, "vpvr"));
+    if !vpvr_ok { return false; }
+    next.show_vpvr = vpvr;
+    let gv, gv_ok = json::as_bool(json::member(root, "gv"));
+    if !gv_ok { return false; }
+    next.show_grid_v = gv;
+    let gh, gh_ok = json::as_bool(json::member(root, "gh"));
+    if !gh_ok { return false; }
+    next.show_grid_h = gh;
+    let wm, wm_ok = json::as_bool(json::member(root, "wm"));
+    if !wm_ok { return false; }
+    next.show_watermark = wm;
+    let locale, locale_ok = json::as_string(json::member(root, "locale"));
+    if !locale_ok || locale.len == 0 || locale.len > 16 { return false; }
+    next.locale_code.clear();
+    next.locale_code.append(locale);
+    let symbol, symbol_ok = json::as_string(json::member(root, "symbol"));
+    if !symbol_ok || symbol.len == 0 || symbol.len > 32 { return false; }
+    next.active_symbol.clear();
+    next.active_symbol.append(symbol);
+    let tf, tf_ok = json::as_string(json::member(root, "tf"));
+    if !tf_ok || tf.len == 0 || tf.len > 16 { return false; }
+    next.active_timeframe.clear();
+    next.active_timeframe.append(tf);
+    let rows, rows_ok = json::as_i64(json::member(root, "rows"));
+    if !rows_ok || rows < 1 || rows > 4 { return false; }
+    next.grid_rows = rows as i32;
+    let cols, cols_ok = json::as_i64(json::member(root, "cols"));
+    if !cols_ok || cols < 1 || cols > 4 { return false; }
+    next.grid_cols = cols as i32;
+    let style, style_ok = json::as_i64(json::member(root, "style"));
+    if !style_ok || style < 0 || style > 9 { return false; }
+    next.price_style_ord = style as i32;
+    let tz, tz_ok = json::as_i64(json::member(root, "tz"));
+    if !tz_ok || tz < 0 || tz > 5 { return false; }
+    next.tz_idx = tz as i32;
+    let session, session_ok = json::as_i64(json::member(root, "session"));
+    if !session_ok || session < 0 || session > 2 { return false; }
+    next.session_ord = session as i32;
 
-    // Locate drawings boundary so top-level key searches never collide with drawing keys
-    let dp = find_key_span(json, 0, json.len, "\"drawings\":");
-    let head_lim = if dp > 0 { dp } else { json.len };
-
-    let k_dark = find_key_span(json, 0, head_lim, "\"dark\"");
-    if k_dark >= 0 { let v, ok = parse_bool_at(json, k_dark); if ok { next.dark_theme = v; } }
-
-    var tmp: u8[>..] = [];
-    let k_loc = find_key_span(json, 0, head_lim, "\"locale\"");
-    if k_loc >= 0 && parse_str_at(json, k_loc, tmp, 16) && tmp.len > 0 {
-        next.locale_code.clear(); next.locale_code.append(tmp[..]);
+    let favs = json::member(root, "favs");
+    guard favs else { return false; }
+    if kt_draw::array_size(favs) < 0 || kt_draw::array_size(favs) > 96 { return false; }
+    var fav = favs.first;
+    while fav {
+        let idx, idx_ok = json::as_i64(fav);
+        if !idx_ok || idx < 0 || idx >= 96 || next.fav_drawings[idx] { return false; }
+        next.fav_drawings[idx] = true;
+        fav .= fav.next;
     }
-    let k_rows = find_key_span(json, 0, head_lim, "\"rows\"");
-    if k_rows >= 0 { let v, ok = parse_int_at(json, k_rows); if ok { next.grid_rows = clamp(v as i32, 1, 4); } }
-    let k_cols = find_key_span(json, 0, head_lim, "\"cols\"");
-    if k_cols >= 0 { let v, ok = parse_int_at(json, k_cols); if ok { next.grid_cols = clamp(v as i32, 1, 4); } }
 
-    let k_sym = find_key_span(json, 0, head_lim, "\"symbol\"");
-    if k_sym >= 0 && parse_str_at(json, k_sym, tmp, 32) && tmp.len > 0 {
-        next.active_symbol.clear(); next.active_symbol.append(tmp[..]);
-    }
-    let k_tf = find_key_span(json, 0, head_lim, "\"tf\"");
-    if k_tf >= 0 && parse_str_at(json, k_tf, tmp, 16) && tmp.len > 0 {
-        next.active_timeframe.clear(); next.active_timeframe.append(tmp[..]);
-    }
-    let k_st = find_key_span(json, 0, head_lim, "\"style\"");
-    if k_st >= 0 { let v, ok = parse_int_at(json, k_st); if ok { next.price_style_ord = clamp(v as i32, 0, 9); } }
-    let k_tz = find_key_span(json, 0, head_lim, "\"tz\"");
-    if k_tz >= 0 { let v, ok = parse_int_at(json, k_tz); if ok { next.tz_idx = clamp(v as i32, 0, 5); } }
-    let k_se = find_key_span(json, 0, head_lim, "\"session\"");
-    if k_se >= 0 { let v, ok = parse_int_at(json, k_se); if ok { next.session_ord = clamp(v as i32, 0, 2); } }
-
-    let k_vol = find_key_span(json, 0, head_lim, "\"vol\"");
-    if k_vol >= 0 { let v, ok = parse_bool_at(json, k_vol); if ok { next.show_volume = v; } }
-    let k_vpvr = find_key_span(json, 0, head_lim, "\"vpvr\"");
-    if k_vpvr >= 0 { let v, ok = parse_bool_at(json, k_vpvr); if ok { next.show_vpvr = v; } }
-    let k_gv = find_key_span(json, 0, head_lim, "\"gv\"");
-    if k_gv >= 0 { let v, ok = parse_bool_at(json, k_gv); if ok { next.show_grid_v = v; } }
-    let k_gh = find_key_span(json, 0, head_lim, "\"gh\"");
-    if k_gh >= 0 { let v, ok = parse_bool_at(json, k_gh); if ok { next.show_grid_h = v; } }
-    let k_wm = find_key_span(json, 0, head_lim, "\"wm\"");
-    if k_wm >= 0 { let v, ok = parse_bool_at(json, k_wm); if ok { next.show_watermark = v; } }
-
-    // Parse favs array
-    let k_fav = find_key_span(json, 0, head_lim, "\"favs\":[");
-    if k_fav >= 0 {
-        var p = k_fav;
-        while p < head_lim && json[p] != ']' {
-            while p < head_lim && (json[p] == ' ' || json[p] == ',') { p += 1; }
-            if p >= head_lim || json[p] == ']' { break; }
-            var idx: i64 = 0;
-            var any = false;
-            while p < head_lim && json[p] >= '0' && json[p] <= '9' {
-                idx = idx * 10 + (json[p] - '0');
-                any = true;
-                p += 1;
-            }
-            if any && idx >= 0 && idx < 96 { next.fav_drawings[idx] = true; }
-            if !any { p += 1; }
+    let alerts = json::member(root, "alerts");
+    guard alerts else { return false; }
+    if kt_draw::array_size(alerts) < 0 || kt_draw::array_size(alerts) > 16 { return false; }
+    var alert = alerts.first;
+    while alert {
+        let price, price_ok = json::as_f64(json::member(alert, "p"));
+        let above, above_ok = json::as_bool(json::member(alert, "a"));
+        if !price_ok || price <= 0.0 || !is_finite(price) || !above_ok { return false; }
+        var al = kt_model::PriceAlert { price: price, above: above, .. };
+        if kt_draw::object_fields(alert) == 2 {
+            // Legacy v1 records omitted the alert symbol and note.
+            al.symbol.append(symbol);
+            al.note.append("Saved Price Alert");
+        } else {
+            if kt_draw::object_fields(alert) != 6 { return false; }
+            let ticker, ticker_ok = json::as_string(json::member(alert, "symbol"));
+            let note, note_ok = json::as_string(json::member(alert, "note"));
+            let active, active_ok = json::as_bool(json::member(alert, "active"));
+            let triggered, fired_ok = json::as_bool(json::member(alert, "triggered"));
+            if !ticker_ok || ticker.len == 0 || ticker.len > 32 || !note_ok || note.len > 64 { return false; }
+            if !active_ok || !fired_ok { return false; }
+            al.symbol.append(ticker);
+            al.note.append(note);
+            al.active = active;
+            al.triggered = triggered;
         }
+        next.alerts[next.alert_count] = al;
+        next.alert_count += 1;
+        alert .= alert.next;
     }
-
-    // Parse alerts array
-    let k_al = find_key_span(json, 0, head_lim, "\"alerts\":[");
-    if k_al >= 0 {
-        var p = k_al;
-        while p < head_lim && json[p] != ']' && next.alert_count < 16 {
-            while p < head_lim && json[p] != '{' && json[p] != ']' { p += 1; }
-            if p >= head_lim || json[p] == ']' { break; }
-            let obj_s = p;
-            var obj_e = p + 1;
-            while obj_e < head_lim && json[obj_e] != '}' { obj_e += 1; }
-            if obj_e >= head_lim { break; }
-            let kp = find_key_span(json, obj_s, obj_e, "\"p\":");
-            let ka = find_key_span(json, obj_s, obj_e, "\"a\":");
-            if kp >= 0 {
-                var pp = kp;
-                let price = kt_draw::parse_f64_at(json, pp);
-                var above = true;
-                if ka >= 0 { let av, aok = parse_bool_at(json, ka); if aok { above = av; } }
-                if price > 0.0 {
-                    let ai = next.alert_count;
-                    next.alert_prices[ai] = price;
-                    next.alert_above[ai] = above;
-                    next.alert_count += 1;
-                }
-            }
-            p = obj_e + 1;
-        }
-    }
-
-    // Parse embedded drawings array
-    if dp >= 0 && dp < json.len - 1 {
-        let _ = kt_draw::deserialize_drawings_json(json[dp..(json.len - 1)], drawings);
-    }
-
+    if !kt_draw::load_drawings_node(json::member(root, "drawings"), drawings) { return false; }
     st = next;
     true
 }
@@ -299,6 +240,9 @@ fn save_workspace_atomic(path: const u8[:], st: const PersistedState&, drawings:
 
 fn load_workspace_file(path: const u8[:], st: PersistedState&, drawings: kt_draw::DrawingStore&) -> bool {
     if path.len == 0 || !file_exists(path) { return false; }
+    // Even 256 drawings with 16 anchors each and fully escaped labels fit below 1 MiB.
+    let size = stat_size(path, true);
+    if size <= 0 || size > 1048576 { return false; }
     var raw: u8[>..] = [];
     if !read_file(path, raw) { return false; }
     deserialize_workspace_json(raw[..], st, drawings)
