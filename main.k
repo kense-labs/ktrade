@@ -54,8 +54,7 @@ fn setup_showcase_scene(
     app.side_panel = kt_ui::SidePanelTab.None;
     app.overlay = kt_ui::OverlayKind.None;
 
-    let dsl = app.disp_bars[app.cells[0].disp_start..(app.cells[0].disp_start + app.cells[0].disp_len)];
-    let n = dsl.len;
+    let n = app.cells[0].disp_len;
 
     if idx == 0 {
         kt_ui::ws_set_layout(app, ind_arena, 1, 1, win_w, win_h);
@@ -91,6 +90,7 @@ fn setup_showcase_scene(
     }
     if idx == 4 {
         kt_ui::ws_set_layout(app, ind_arena, 1, 1, win_w, win_h);
+        let dsl = app.disp_bars[app.cells[0].disp_start..(app.cells[0].disp_start + n)];
         if n > 104 {
             // Left: Bullish Order Block (cleanly separated from Fib & Position)
             var ob = kt_draw::Drawing { anchor_count: 2, color: kt_theme::col_bullish(), visible: true, .. };
@@ -205,7 +205,7 @@ fn run_dump_matrix(out_dir: const u8[:], w: i64, h: i64) {
 
     for idx in 0..12 {
         let fname = setup_showcase_scene(app, ind_arena, drawings, heatmap, idx, w, h);
-        if !gfx::frame() { break; }
+        guard gfx::frame() else { exit(1); }
         kt_ui::ws_render_frame(app, ind_arena, drawings, heatmap, canvas, w, h, 1.0);
         kt_gpu::gpu_render(gpu, canvas);
         gfx::flush();
@@ -215,7 +215,7 @@ fn run_dump_matrix(out_dir: const u8[:], w: i64, h: i64) {
         full_p.push('/');
         full_p.append(fname);
         let ok = gfx::save_png(gfx::screen(), full_p[..]);
-        assert(ok);
+        if !ok { write_stdout("ktrade: PNG export failed\n"); exit(1); }
         write_stdout(str("rendered ", full_p[..], " (", canvas.tri_verts.len, " verts, ", canvas.ops.len, " ops)\n"));
     }
 }
@@ -241,16 +241,15 @@ fn run_bench() {
     app.cells[0].show_vpvr = true;
     kt_ui::ws_set_layout(app, ind_arena, 1, 1, w, h);
     kt_render::fit_bars(app.cells[0].viewport, app.cells[0].disp_len, app.cells[0].panes.panes[0].bounds.data_w, 500, 8.0);
-    if gfx::frame() {
-        kt_ui::ws_render_frame(app, ind_arena, drawings, heatmap, canvas, w, h, 1.0);
-        kt_gpu::gpu_render(gpu, canvas);
-    }
+    guard gfx::frame() else { exit(1); }
+    kt_ui::ws_render_frame(app, ind_arena, drawings, heatmap, canvas, w, h, 1.0);
+    kt_gpu::gpu_render(gpu, canvas);
     gfx::flush();
 
     let frames: i64 = 60;
     let t0 = time::monotonic_ns();
     for _ in 0..frames {
-        if !gfx::frame() { break; }
+        guard gfx::frame() else { exit(1); }
         kt_ui::ws_render_frame(app, ind_arena, drawings, heatmap, canvas, w, h, 1.0);
         kt_gpu::gpu_render(gpu, canvas);
     }
@@ -262,7 +261,7 @@ fn run_bench() {
     kt_render::fit_bars(app.cells[0].viewport, app.cells[0].disp_len, app.cells[0].panes.panes[0].bounds.data_w, 10000, 2.0);
     let t1 = time::monotonic_ns();
     for _ in 0..frames {
-        if !gfx::frame() { break; }
+        guard gfx::frame() else { exit(1); }
         kt_ui::ws_render_frame(app, ind_arena, drawings, heatmap, canvas, w, h, 1.0);
         kt_gpu::gpu_render(gpu, canvas);
     }
@@ -275,7 +274,7 @@ fn run_bench() {
     kt_ui::ws_set_layout(app, ind_arena, 4, 4, w, h);
     let t2 = time::monotonic_ns();
     for _ in 0..frames {
-        if !gfx::frame() { break; }
+        guard gfx::frame() else { exit(1); }
         kt_ui::ws_render_frame(app, ind_arena, drawings, heatmap, canvas, w, h, 1.0);
         kt_gpu::gpu_render(gpu, canvas);
     }
@@ -314,9 +313,10 @@ fn run_interactive_desktop(live: bool, light: bool, start_sym: const u8[:], star
     } else {
         let _ = kt_store::default_config_path(cfg_p);
     }
+    if cfg_p.len > 256 { write_stdout("ktrade: configuration path exceeds 256 bytes\n"); exit(2); }
     if cfg_p.len > 0 {
         app.persist_path.clear();
-        app.persist_path.append(cfg_p[0..min(cfg_p.len, 256)]);
+        app.persist_path.append(cfg_p[..]);
         app.persist_enabled = true;
         let _ = kt_ui::ws_load_workspace(app, ind_arena, drawings);
     }
@@ -386,12 +386,26 @@ fn run_interactive_desktop(live: bool, light: bool, start_sym: const u8[:], star
     }
 }
 
+fn viewport_dimension(arg: const u8[:], lower: i64, upper: i64) -> i64 {
+    if arg.len == 0 || arg.len > 4 { return 0; }
+    var n: i64 = 0;
+    for c in arg {
+        if c < '0' || c > '9' { return 0; }
+        n = n * 10 + (c - '0');
+    }
+    if n < lower || n > upper { return 0; }
+    n
+}
+
 fn main() {
     let argv = args();
     var smoke = false;
     var bench = false;
     var live = false;
     var light = false;
+    var width: i64 = 1440;
+    var height: i64 = 900;
+    var viewport_set = false;
     var shot_preset: i64 = 0;
     var out_png: u8[..256] = [];
     var dump_dir: u8[..256] = [];
@@ -406,21 +420,38 @@ fn main() {
         if a == "--smoke" { smoke = true; i += 1; }
         else if a == "--bench" { bench = true; i += 1; }
         else if a == "--light" { light = true; i += 1; }
-        else if a == "--lang" && i + 1 < argv.len {
+        else if a == "--viewport" && i + 2 < argv.len {
+            width = viewport_dimension(argv[i + 1], 1024, 3840);
+            height = viewport_dimension(argv[i + 2], 720, 2160);
+            if width == 0 || height == 0 {
+                write_stdout("ktrade: expected --viewport WIDTH HEIGHT from 1024x720 to 3840x2160\n");
+                exit(2);
+            }
+            viewport_set = true;
+            i += 3;
+        } else if a == "--lang" && i + 1 < argv.len {
             start_loc = kt_i18n::locale_from_code(argv[i + 1]);
             i += 2;
         } else if a == "--live" {
             live = true;
-            if i + 1 < argv.len && argv[i + 1][0] != '-' {
+            if i + 1 < argv.len && (argv[i + 1].len == 0 || argv[i + 1][0] != '-') {
+                if !kt_data::valid_instrument(argv[i + 1]) { write_stdout("ktrade: invalid live symbol\n"); exit(2); }
                 start_sym.clear(); start_sym.append(argv[i + 1]);
                 i += 2;
             } else { i += 1; }
         } else if a == "--config" && i + 1 < argv.len {
-            cfg_path.clear(); cfg_path.append(argv[i + 1][0..min(argv[i + 1].len, 256)]);
+            if argv[i + 1].len == 0 || argv[i + 1].len > 256 { write_stdout("ktrade: invalid config path\n"); exit(2); }
+            cfg_path.clear(); cfg_path.append(argv[i + 1]);
             i += 2;
         } else if a == "--demo" { live = false; i += 1; }
         else if a == "--screenshot" && i + 2 < argv.len {
-            if argv[i + 1] == "workspace_2x2" { shot_preset = 5; }
+            if out_png.len > 0 || argv[i + 2].len == 0 || argv[i + 2].len > 256 {
+                write_stdout("ktrade: expected one screenshot path, at most 256 bytes\n");
+                exit(2);
+            }
+            if argv[i + 1] == "default_dark" { shot_preset = 0; }
+            else if argv[i + 1] == "default_light" { shot_preset = 1; }
+            else if argv[i + 1] == "workspace_2x2" { shot_preset = 5; }
             else if argv[i + 1] == "drawings" { shot_preset = 4; }
             else if argv[i + 1] == "indicators" { shot_preset = 9; }
             else if argv[i + 1] == "settings" { shot_preset = 10; }
@@ -433,24 +464,34 @@ fn main() {
             else if argv[i + 1] == "context_menu" { shot_preset = 0; extra_overlay = 4; }
             else if argv[i + 1] == "ind_settings" { shot_preset = 0; extra_overlay = 8; }
             else if argv[i + 1] == "draw_text_edit" { shot_preset = 4; extra_overlay = 9; }
+            else { write_stdout("ktrade: unknown screenshot preset\n"); exit(2); }
             out_png.clear(); out_png.append(argv[i + 2]);
             i += 3;
         } else if a == "--dump-matrix" && i + 1 < argv.len {
+            if argv[i + 1].len == 0 || argv[i + 1].len > 256 { write_stdout("ktrade: invalid output directory\n"); exit(2); }
             dump_dir.clear(); dump_dir.append(argv[i + 1]);
             i += 2;
-        } else { i += 1; }
+        } else { write_stdout("ktrade: unknown option or missing argument\n"); exit(2); }
     }
 
+    let single_frame = smoke || out_png.len > 0;
+    if (viewport_set && !single_frame && dump_dir.len == 0) ||
+       (bench && (live || single_frame || dump_dir.len > 0)) ||
+       (dump_dir.len > 0 && (live || single_frame)) ||
+       (live && single_frame && (shot_preset > 1 || extra_overlay != 0)) {
+        write_stdout("ktrade: incompatible rendering options\n");
+        exit(2);
+    }
     if bench {
         run_bench();
         return;
     }
     if dump_dir.len > 0 {
-        run_dump_matrix(dump_dir[..], 1440, 900);
+        run_dump_matrix(dump_dir[..], width, height);
         return;
     }
-    if smoke || out_png.len > 0 {
-        guard gfx::open_headless(1440, 900) else { exit(1); }
+    if single_frame {
+        guard gfx::open_headless(width, height) else { exit(1); }
         defer gfx::close();
         var gpu = kt_gpu::KtGpuRenderer { .. };
         guard kt_gpu::gpu_init(gpu, 1.0) else { exit(1); }
@@ -461,7 +502,23 @@ fn main() {
         var drawings = kt_draw::DrawingStore { .. };
         var heatmap = kt_heatmap::HeatmapSurface { .. };
         app.locale = start_loc;
-        let _ = setup_showcase_scene(app, ind_arena, drawings, heatmap, if light { 1 } else { shot_preset }, 1440.0, 900.0);
+        let _ = setup_showcase_scene(app, ind_arena, drawings, heatmap, shot_preset, width, height);
+        if light {
+            app.theme_mode = kt_theme::ThemeMode.Light;
+            app.tokens = kt_theme::tokens_for_mode(app.theme_mode);
+        }
+        if live {
+            app.live_mode = true;
+            let symbol = if start_sym.len > 0 { start_sym[..] } else { "BTCUSDT" };
+            kt_ui::ws_load_cell_data(app, ind_arena, 0, symbol, "1h", 260);
+            let cell = app.cells[0];
+            if cell.bars_len == 0 || cell.source_label[..] == "UNAVAILABLE" {
+                write_stdout("ktrade: live candles unavailable\n");
+                exit(1);
+            }
+            app.cells[0].ch_active = false;
+            write_stdout(str("live ", symbol, " ", cell.source_label[..], " ", cell.bars_len, " bars\n"));
+        }
         if extra_overlay == 1 { app.overlay = kt_ui::OverlayKind.LanguageMenu; }
         else if extra_overlay == 2 {
             app.overlay = kt_ui::OverlayKind.DrawingFlyout;
@@ -493,14 +550,13 @@ fn main() {
             app.settings_tab = if extra_overlay == 5 { kt_ui::SettingsTab.Symbol } else { kt_ui::SettingsTab.Theme };
         }
         var canvas = kt_gpu::KtCanvas { .. };
-        if gfx::frame() {
-            kt_ui::ws_render_frame(app, ind_arena, drawings, heatmap, canvas, 1440.0, 900.0, 1.0);
-            kt_gpu::gpu_render(gpu, canvas);
-        }
+        guard gfx::frame() else { exit(1); }
+        kt_ui::ws_render_frame(app, ind_arena, drawings, heatmap, canvas, width, height, 1.0);
+        kt_gpu::gpu_render(gpu, canvas);
         gfx::flush();
         if out_png.len > 0 {
             let ok = gfx::save_png(gfx::screen(), out_png[..]);
-            assert(ok);
+            if !ok { write_stdout("ktrade: PNG export failed\n"); exit(1); }
         }
         write_stdout("ktrade smoke ok\n");
         return;

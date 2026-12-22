@@ -7,6 +7,8 @@ Checks:
   3. Bullish (#089981) & Bearish (#f23645) candle pixel presence & non-degeneracy
   4. Color-distribution & structural similarity against upstream LuxAlgo/Vela reference screenshot (/tmp/vela-ref/.github/vela-layout.png)
 """
+import hashlib
+from pathlib import Path
 import os
 import sys
 import math
@@ -63,9 +65,9 @@ def check_light_palette(im, name):
     return ok_bg and ok_bdr
 
 def compare_with_upstream_vela(kt_2x2_path, ref_path):
-    if not os.path.exists(ref_path):
-        print(f"  [REF] upstream reference not found at {ref_path}; skipping cross-repo compare")
-        return 1.0
+    expected = "87b77260555c4d31f2b420c1e35e5fc522135af38f2ee67edccd17cc95bbdb06"
+    if not os.path.isfile(ref_path) or hashlib.sha256(Path(ref_path).read_bytes()).hexdigest() != expected:
+        raise RuntimeError(f"Missing or changed Vela reference at {ref_path}. See README.md for preparation.")
     a = Image.open(kt_2x2_path).convert("RGB")
     # Crop KTrade 2x2 inner workspace grid (excluding topbar/bottombar/sidebars) to match Vela's 2x2 grid crop
     w, h = a.size
@@ -126,12 +128,12 @@ def main():
             print(f"  [{fname}] size={w}x{h} modal_center={mid} ok={ok}")
         else:
             ok = check_dark_palette(im, fname)
-        if not ok:
+        if not ok or im.size != (1440, 900):
             all_ok = False
 
     cos = compare_with_upstream_vela(
         os.path.join(shot_dir, "06_workspace_2x2.png"),
-        "/tmp/vela-ref/.github/vela-layout.png",
+        os.environ.get("KTRADE_VELA_REFERENCE", "/tmp/vela-ref/.github/vela-layout.png"),
     )
     if cos < 0.90:
         all_ok = False
