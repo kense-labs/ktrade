@@ -18,6 +18,7 @@ JAR = Path(os.environ.get("TLA2TOOLS_JAR", "~/.cache/model-check-design/tla2tool
 JAR_HASH = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
 CONFIGS = {"KTradeSync": (4, 2, 2, 960), "KTradeSyncLarge": (5, 3, 3, 8000)}
 OB_CONFIG = ("KTradeOrderBookSync", 5, 3, 378)
+OMS_CONFIG = ("KTradePaperOMS", 4, 3, 396)
 
 # Pair implementation expressions with the corresponding SMT terms. Also
 # pin whole files (both local UI and locked kense-labs/ktrade-* packages),
@@ -33,7 +34,11 @@ WMA = "pkg:ktrade_core/kt_core/indicators/math_ops.k"
 ORDERBOOK = "pkg:ktrade_core/kt_core/orderflow/orderbook.k"
 RISK = "pkg:ktrade_core/kt_core/risk/position_sizer.k"
 SIMULATOR = "pkg:ktrade_core/kt_core/backtest/simulator.k"
+PAPER_OMS = "pkg:ktrade_core/kt_core/execution/paper_oms.k"
+FORMULA = "pkg:ktrade_core/kt_core/model/formula_expr.k"
+SCREENER = "pkg:ktrade_core/kt_core/screener/scanner.k"
 PERSIST = "pkg:ktrade_data/kt_data/persistence.k"
+JOURNAL_STORE = "pkg:ktrade_data/kt_data/journal_store.k"
 WORKSPACE = "src/ui/workspace_state.k"
 OVERLAYS = "src/ui/overlays.k"
 
@@ -146,6 +151,19 @@ OB_TLC_MUTATIONS = {
                                   "Spec == Init /\\ [][Next]_vars"),
 }
 
+OMS_TLC_MUTATIONS = {
+    "CashMarginConserved": ("margin' = m", "margin' = 0"),
+    "OcoMutuallyExclusive": (
+        'slState\' = "Filled"\n        /\\ tpState\' = IF tpState = "Working" THEN "Cancelled" ELSE tpState',
+        'slState\' = "Filled"\n        /\\ tpState\' = tpState',
+    ),
+    "CircuitBreakerEnforced": ("SubmitBracket ==\n    /\\ ~cbTripped", "SubmitBracket =="),
+    "ReplayNoLookaheadFill": (
+        'FillSL ==\n    /\\ posOpen\n    /\\ slState = "Working"\n    /\\ \\E b \\in 1..(IF replayActive THEN replayCut ELSE MaxBars) :',
+        'FillSL ==\n    /\\ posOpen\n    /\\ slState = "Working"\n    /\\ \\E b \\in 1..MaxBars :',
+    ),
+}
+
 
 def require(condition, message):
     if not condition:
@@ -165,9 +183,11 @@ def check_bindings():
     pkg_dirs = load_locked_pkg_dirs()
     reviewed = json.loads(BINDINGS.read_text())
     paths = {path for anchors, _ in SOURCES for path, *_ in anchors}
-    paths.update({PERSIST, ORDERBOOK, RISK, SIMULATOR, "src/ui/app_controller.k",
+    paths.update({PERSIST, JOURNAL_STORE, ORDERBOOK, RISK, SIMULATOR, PAPER_OMS, FORMULA, SCREENER,
+                  "src/ui/app_controller.k",
                   "verification/ktrade_invariants.smt2", "specs/tla/KTradeSync.tla",
-                  "specs/tla/KTradeSync.frozen", "specs/tla/KTradeOrderBookSync.tla"})
+                  "specs/tla/KTradeSync.frozen", "specs/tla/KTradeOrderBookSync.tla",
+                  "specs/tla/KTradePaperOMS.tla"})
     require(paths == set(reviewed), f"Incomplete source bindings: {paths ^ set(reviewed)}")
     for path in sorted(paths):
         resolved = resolve_bound_path(path, pkg_dirs)
@@ -302,6 +322,42 @@ def run_ob_tlc(java):
         print(f"[PASS] TLC {label} {target or 'positive'}: {generated} generated, {distinct} distinct, 0 states left on queue", flush=True)
 
 
+def run_oms_tlc(java):
+    label, init_cash, max_bars, baseline = OMS_CONFIG
+    model = (SPECS / f"{label}.tla").read_text()
+    config = (SPECS / f"{label}.cfg").read_text()
+    for target in [None, *OMS_TLC_MUTATIONS]:
+        cand_model = model
+        cand_cfg = config
+        if target:
+            old, new = OMS_TLC_MUTATIONS[target]
+            old = old.replace(r"\n", "\n")
+            cand_model = mutate(cand_model, old, new)
+            cand_cfg = mutate(cand_cfg, f"    {target}\n", "")
+            cand_cfg = mutate(cand_cfg, "INVARIANTS\n", f"INVARIANTS\n    {target}\n")
+        log = LOGS / f"{label}-{target or 'positive'}.log"
+        with tempfile.TemporaryDirectory(prefix="ktrade-oms-tlc-") as td:
+            (Path(td) / f"{label}.tla").write_text(cand_model)
+            (Path(td) / "case.cfg").write_text(cand_cfg)
+            cmd = [java, "-Xmx256m", "-XX:ActiveProcessorCount=1", "-XX:+UseParallelGC",
+                   "-XX:ParallelGCThreads=1", "-cp", str(JAR), "tlc2.TLC", "-workers", "1"]
+            if target:
+                cmd.append("-continue")
+            with log.open("w") as stream:
+                res = subprocess.run(cmd + ["-config", "case.cfg", f"{label}.tla"], cwd=td,
+                                     stdout=stream, stderr=subprocess.STDOUT, timeout=180)
+        out = log.read_text()
+        summaries = re.findall(r"^(\d+) states generated, (\d+) distinct states found, 0 states left on queue\.$", out, re.M)
+        require(len(summaries) == 1 and "Exception" not in out, f"OMS TLC incomplete, see {log}")
+        generated, distinct = map(int, summaries[0])
+        if not target:
+            require(res.returncode == 0 and distinct == baseline and
+                    "Model checking completed. No error has been found." in out, f"OMS positive failed, see {log}")
+        else:
+            require(f"Error: Invariant {target} is violated." in out, f"OMS safety mutant {target} missed, see {log}")
+        print(f"[PASS] TLC {label} {target or 'positive'}: {generated} generated, {distinct} distinct, 0 states left on queue", flush=True)
+
+
 def run_k_native_verify():
     env = os.environ.copy()
     env["PATH"] = f"/opt/homebrew/bin:/usr/local/bin:{Path.home()}/.local/bin:{env.get('PATH', '')}"
@@ -342,11 +398,12 @@ def main():
         for target in [None, *TLC_MUTATIONS]:
             run_tlc(java, model, config, label, target, baseline)
     run_ob_tlc(java)
+    run_oms_tlc(java)
     require(reviewed == digest(BINDINGS), "Reviewed source list changed during verification")
     for label, initial in configs.items():
         require(initial == (SPECS / f"{label}.cfg").read_text(), f"{label} changed during verification")
     check_bindings()  # Detect concurrent edits during an exhaustive run.
-    print("[PASS] 8 Z3 proofs, 24 SAT witnesses, k verify builtin, 3 complete TLC graphs, 17 TLC counterexamples")
+    print("[PASS] 8 Z3 proofs, 24 SAT witnesses, k verify builtin, 4 complete TLC graphs, 21 TLC counterexamples")
 
 
 if __name__ == "__main__":

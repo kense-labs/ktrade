@@ -43,6 +43,9 @@ enum BottomPanelTab {
     None,
     StrategyTester,
     RiskPortfolio,
+    PaperOrders,
+    Screener,
+    Journal,
 }
 
 enum SettingsTab {
@@ -138,8 +141,14 @@ enum HitAction {
     SelectCustomTf,      // arg0 = custom timeframe index (0..4)
     ToggleDom,
     ToggleFootprint,
-    ToggleBottomPanel,   // arg0 = BottomPanelTab ordinal (0..2)
+    ToggleBottomPanel,   // arg0 = BottomPanelTab ordinal (0..5)
     RunInstitutionalBacktest,
+    PaperSubmitBracket,  // arg0 = 1 (long) | -1 (short)
+    PaperClosePos,
+    PaperCancelOrder,    // arg0 = order_id
+    PaperResetAccount,
+    ScreenerPickRow,     // arg0 = row_idx
+    ScreenerRefresh,
 }
 
 struct HitBox {
@@ -285,6 +294,23 @@ root struct WorkspaceApp {
     pr_var99:          f64 = 0.0,
     pr_ann_vol:        f64 = 0.0,
     pr_corr:           f64[>..] = [],
+    // P3 Paper/Replay OMS, Draggable Order Lines & Cross-Market Screener (flat fields; zero nested root struct)
+    paper_cash_cents:  i64 = 1000000,
+    paper_margin_cents:i64 = 0,
+    paper_peak_cents:  i64 = 1000000,
+    paper_day_cents:   i64 = 1000000,
+    paper_next_oid:    i64 = 1,
+    paper_next_oco:    i64 = 1,
+    paper_next_tid:    i64 = 1,
+    paper_halted:      bool = false,
+    paper_positions:   kt_exec::PaperPosition[>..] = [],
+    paper_orders:      kt_exec::PaperOrder[>..] = [],
+    paper_journal:     kt_exec::JournalEntry[>..] = [],
+    order_line_hits:   kt_render::OrderLineHit[>..] = [],
+    drag_order_id:     i64 = 0,
+    scan_rows:         kt_screen::ScanResultRow[>..] = [],
+    scan_ready:        bool = false,
+    journal_path:      u8[..256] = "",
     edit_ind_slot:     i64 = -1,
     draw_text_buf:     u8[..64] = "",
 
@@ -452,6 +478,20 @@ fn ws_load_cell_data(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena&, c
                        app.cells[cell_idx].timeframe[..] == tf;
     let info = kt_data::find_symbol_info(ticker);
     app.cells[cell_idx].symbol = info;
+    if kt_model::is_formula_symbol(ticker) {
+        let fspec = kt_model::parse_formula_expr(ticker);
+        if fspec.valid {
+            app.cells[cell_idx].symbol.ticker.clear();
+            app.cells[cell_idx].symbol.ticker.append(fspec.display[0..min(fspec.display.len, 32)]);
+            app.cells[cell_idx].symbol.description.clear();
+            app.cells[cell_idx].symbol.description.append("Synthetic Spread / Ratio");
+            app.cells[cell_idx].symbol.category.clear();
+            app.cells[cell_idx].symbol.category.append("Spread");
+            app.cells[cell_idx].symbol.exchange.clear();
+            app.cells[cell_idx].symbol.exchange.append("FORMULA");
+            app.cells[cell_idx].symbol.decimals = if fspec.op == kt_model::FORMULA_OP_DIV { 6 } else { 2 };
+        }
+    }
     app.cells[cell_idx].timeframe.clear();
     app.cells[cell_idx].timeframe.append(tf[0..min(tf.len, 16)]);
     app.cells[cell_idx].interval_ms = kt_model::timeframe_ms(tf);
@@ -1054,4 +1094,166 @@ fn ws_compute_p2_risk_lab(app: WorkspaceApp&) {
     app.pr_corr.clear();
     for v in pr.corr_matrix { app.pr_corr.push(v); }
     app.risk_ready = true;
+}
+
+// ── P3 Paper/Replay Execution OMS & Cross-Market Screener Helpers ──
+
+fn ws_paper_to_acc(app: const WorkspaceApp&, acc: kt_exec::PaperAccount&) {
+    acc.cash_cents = app.paper_cash_cents;
+    acc.margin_cents = app.paper_margin_cents;
+    acc.peak_eq_cents = app.paper_peak_cents;
+    acc.day_start_cents = app.paper_day_cents;
+    acc.next_order_id = app.paper_next_oid;
+    acc.next_oco_id = app.paper_next_oco;
+    acc.next_trade_id = app.paper_next_tid;
+    acc.halted_by_risk = app.paper_halted;
+    acc.positions.clear();
+    for p in app.paper_positions { acc.positions.push(p); }
+    acc.orders.clear();
+    for o in app.paper_orders { acc.orders.push(o); }
+    acc.journal.clear();
+    for j in app.paper_journal { acc.journal.push(j); }
+}
+
+fn ws_paper_from_acc(app: WorkspaceApp&, acc: const kt_exec::PaperAccount&, persist: bool = true) {
+    app.paper_cash_cents = acc.cash_cents;
+    app.paper_margin_cents = acc.margin_cents;
+    app.paper_peak_cents = acc.peak_eq_cents;
+    app.paper_day_cents = acc.day_start_cents;
+    app.paper_next_oid = acc.next_order_id;
+    app.paper_next_oco = acc.next_oco_id;
+    app.paper_next_tid = acc.next_trade_id;
+    app.paper_halted = acc.halted_by_risk;
+    app.paper_positions.clear();
+    for p in acc.positions { app.paper_positions.push(p); }
+    app.paper_orders.clear();
+    for o in acc.orders { app.paper_orders.push(o); }
+    app.paper_journal.clear();
+    for j in acc.journal { app.paper_journal.push(j); }
+    if persist && app.journal_path.len > 0 {
+        let _ = kt_store::save_paper_account_atomic(app.journal_path[..], acc);
+    }
+}
+
+fn ws_paper_equity_usd(app: const WorkspaceApp&) -> f64 {
+    var acc = kt_exec::PaperAccount { .. };
+    ws_paper_to_acc(app, acc);
+    kt_exec::oms_equity_usd(acc)
+}
+
+fn ws_paper_load_file(app: WorkspaceApp&) -> bool {
+    if app.journal_path.len == 0 { return false; }
+    var acc = kt_exec::PaperAccount { .. };
+    if !kt_store::load_paper_account_file(app.journal_path[..], acc) { return false; }
+    ws_paper_from_acc(app, acc, false);
+    true
+}
+
+fn ws_paper_submit_bracket(app: WorkspaceApp&, is_long: bool) -> i64 {
+    let ac = clamp(app.active_cell as i64, 0, 15);
+    let cell = app.cells[ac];
+    if cell.disp_len <= 0 { return -1; }
+    let bar_idx = cell.disp_len - 1;
+    let bar = app.disp_bars[cell.disp_start + bar_idx];
+    let px = bar.close;
+    if px <= 0.0 { return -1; }
+    let sl = if is_long { px * 0.98 } else { px * 1.02 };
+    let tp = if is_long { px * 1.04 } else { px * 0.96 };
+    var acc = kt_exec::PaperAccount { .. };
+    ws_paper_to_acc(app, acc);
+    let oid = kt_exec::oms_submit_bracket_sized(acc, cell.symbol.ticker[..], cell.timeframe[..], is_long, px, sl, tp, bar_idx, bar.time);
+    ws_paper_from_acc(app, acc, true);
+    oid
+}
+
+fn ws_paper_submit_limit_at(app: WorkspaceApp&, is_buy: bool, limit_px: f64) -> i64 {
+    let ac = clamp(app.active_cell as i64, 0, 15);
+    let cell = app.cells[ac];
+    if cell.disp_len <= 0 || limit_px <= 0.0 { return -1; }
+    let bar_idx = cell.disp_len - 1;
+    let bar = app.disp_bars[cell.disp_start + bar_idx];
+    let sl = if is_buy { limit_px * 0.98 } else { limit_px * 1.02 };
+    let tp = if is_buy { limit_px * 1.04 } else { limit_px * 0.96 };
+    var acc = kt_exec::PaperAccount { .. };
+    ws_paper_to_acc(app, acc);
+    let eq = kt_exec::oms_equity_usd(acc);
+    let plan = kt_risk::compute_fixed_risk_size(eq, acc.risk_limits.max_risk_per_trade_bps, limit_px, sl, tp, acc.leverage, acc.maint_margin_rate, is_buy);
+    if !plan.allowed || plan.qty <= 0.0 { return -1; }
+    let oid = kt_exec::oms_submit_order(
+        acc, cell.symbol.ticker[..], cell.timeframe[..],
+        if is_buy { kt_exec::OrderSide.Buy } else { kt_exec::OrderSide.Sell },
+        kt_exec::OrderKind.Limit, plan.qty, limit_px, 0.0, sl, tp, false,
+        bar_idx, bar.time, bar.close, "DOM LMT",
+    );
+    ws_paper_from_acc(app, acc, true);
+    oid
+}
+
+fn ws_paper_modify_order(app: WorkspaceApp&, order_id: i64, new_px: f64) -> bool {
+    if order_id <= 0 || new_px <= 0.0 { return false; }
+    var acc = kt_exec::PaperAccount { .. };
+    ws_paper_to_acc(app, acc);
+    let ok = kt_exec::oms_modify_order_price(acc, order_id, new_px);
+    if ok { ws_paper_from_acc(app, acc, false); }
+    ok
+}
+
+fn ws_paper_cancel_order(app: WorkspaceApp&, order_id: i64) -> bool {
+    if order_id <= 0 { return false; }
+    var acc = kt_exec::PaperAccount { .. };
+    ws_paper_to_acc(app, acc);
+    let ok = kt_exec::oms_cancel_order(acc, order_id);
+    if ok { ws_paper_from_acc(app, acc, true); }
+    ok
+}
+
+fn ws_paper_close_active_pos(app: WorkspaceApp&) -> bool {
+    let ac = clamp(app.active_cell as i64, 0, 15);
+    let cell = app.cells[ac];
+    if cell.disp_len <= 0 { return false; }
+    let bar_idx = cell.disp_len - 1;
+    let bar = app.disp_bars[cell.disp_start + bar_idx];
+    var acc = kt_exec::PaperAccount { .. };
+    ws_paper_to_acc(app, acc);
+    let ok = kt_exec::oms_close_position_market(acc, cell.symbol.ticker[..], cell.timeframe[..], bar.close, bar_idx, bar.time, "MANUAL");
+    if ok { ws_paper_from_acc(app, acc, true); }
+    ok
+}
+
+fn ws_paper_reset(app: WorkspaceApp&) {
+    var acc = kt_exec::PaperAccount { .. };
+    kt_exec::oms_reset_account(acc, 10000.0);
+    ws_paper_from_acc(app, acc, true);
+}
+
+fn ws_paper_step_active_bar(app: WorkspaceApp&) {
+    if app.paper_positions.len == 0 && app.paper_orders.len == 0 { return; }
+    let ac = clamp(app.active_cell as i64, 0, 15);
+    let cell = app.cells[ac];
+    if cell.disp_len <= 0 { return; }
+    let bar_idx = cell.disp_len - 1;
+    let bar = app.disp_bars[cell.disp_start + bar_idx];
+    let eff_cut = if app.replay.active { app.replay.cut_bar_idx } else { bar_idx };
+    var acc = kt_exec::PaperAccount { .. };
+    ws_paper_to_acc(app, acc);
+    let prev_j = acc.journal.len;
+    kt_exec::oms_step_bar(acc, cell.symbol.ticker[..], cell.timeframe[..], bar, bar_idx, app.replay.active, eff_cut);
+    ws_paper_from_acc(app, acc, acc.journal.len != prev_j);
+}
+
+fn ws_compute_p3_screener(app: WorkspaceApp&) {
+    let ac = clamp(app.active_cell as i64, 0, 15);
+    let tf = app.cells[ac].timeframe[..];
+    let syms: (const u8[:])[6] = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "NVDA", "SPY"];
+    let flt = kt_screen::ScanFilter { .. };
+    app.scan_rows.clear();
+    for s in syms {
+        var bars: kt_model::OHLCV[>..] = [];
+        var src: u8[>..] = [];
+        kt_data::load_bars_with_fallback(s, tf, 180, app.live_mode, bars, src);
+        let row, ok = kt_screen::scan_symbol_bars(s, tf, bars[..], 0.0, flt);
+        if ok { app.scan_rows.push(row); }
+    }
+    kt_screen::sort_scan_rows(app.scan_rows);
+    app.scan_ready = true;
 }

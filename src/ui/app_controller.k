@@ -133,6 +133,16 @@ fn ws_render_frame(
                 app.cells[ci].viewport, main_b, app.cells[ci].panes.panes[0].scale,
                 0, app.cells[ci].symbol.decimals
             );
+            let mark_px = if disp_sl.len > 0 { disp_sl[disp_sl.len - 1].close } else { 0.0 };
+            kt_render::paint_position_and_order_lines(
+                c, tok, main_b, app.cells[ci].panes.panes[0].scale,
+                app.cells[ci].symbol.ticker[..],
+                app.paper_positions[..], app.paper_orders[..],
+                mark_px, app.cells[ci].symbol.decimals, app.order_line_hits
+            );
+            for ol in app.order_line_hits {
+                let _ = ws_push_hit(app, ol.cancel_x, ol.y - 9.5, ol.cancel_w, 19.0, HitAction.PaperCancelOrder, ol.order_id, 0, 1);
+            }
             if app.timeline_marks.len > 0 {
                 kt_render::paint_timeline_marks(c, tok, app.cells[ci].viewport, main_b, disp_sl, app.timeline_marks[..]);
             }
@@ -376,21 +386,66 @@ fn ws_dispatch_hit(
             ws_toast(app, if app.show_footprint { "Footprint Clusters On" } else { "Footprint Clusters Off" });
         },
         ToggleBottomPanel => {
-            let cur_ord: i64 = match app.bottom_panel { None => 0, StrategyTester => 1, RiskPortfolio => 2 };
+            let cur_ord: i64 = match app.bottom_panel {
+                None => 0,
+                StrategyTester => 1,
+                RiskPortfolio => 2,
+                PaperOrders => 3,
+                Screener => 4,
+                Journal => 5,
+            };
             let target = if hb.arg0 == 1 { BottomPanelTab.StrategyTester }
                          else if hb.arg0 == 2 { BottomPanelTab.RiskPortfolio }
+                         else if hb.arg0 == 3 { BottomPanelTab.PaperOrders }
+                         else if hb.arg0 == 4 { BottomPanelTab.Screener }
+                         else if hb.arg0 == 5 { BottomPanelTab.Journal }
                          else { BottomPanelTab.None };
             app.bottom_panel = if hb.arg0 == 0 || cur_ord == hb.arg0 { BottomPanelTab.None } else { target };
             match app.bottom_panel {
                 StrategyTester => { ws_compute_p2_strategy_lab(app, ind_arena); },
                 RiskPortfolio  => { ws_compute_p2_risk_lab(app); },
-                None => {},
+                Screener       => { if !app.scan_ready { ws_compute_p3_screener(app); } },
+                _ => {},
             }
             ws_layout_grid(app, win_w, win_h);
         },
         RunInstitutionalBacktest => {
             ws_compute_p2_strategy_lab(app, ind_arena);
             ws_toast(app, "Institutional Backtest + WFO + MC Updated");
+        },
+        PaperSubmitBracket => {
+            let is_long = hb.arg0 >= 0;
+            let oid = ws_paper_submit_bracket(app, is_long);
+            ws_toast(app, if oid > 0 {
+                if is_long { "Long Bracket Submitted (1% Risk)" } else { "Short Bracket Submitted (1% Risk)" }
+            } else {
+                "Bracket Rejected by Risk Gate"
+            });
+        },
+        PaperClosePos => {
+            if ws_paper_close_active_pos(app) { ws_toast(app, "Position Closed & Logged"); }
+            else { ws_toast(app, "No Open Position on Active Symbol"); }
+        },
+        PaperCancelOrder => {
+            if ws_paper_cancel_order(app, hb.arg0) { ws_toast(app, "Working Order Cancelled"); }
+        },
+        PaperResetAccount => {
+            ws_paper_reset(app);
+            ws_toast(app, "Paper Account Reset to $10,000");
+        },
+        ScreenerPickRow => {
+            if hb.arg0 >= 0 && hb.arg0 < app.scan_rows.len {
+                var tk: u8[..32] = "";
+                tk.append(app.scan_rows[hb.arg0].symbol[..]);
+                var tf_c: u8[..16] = "";
+                tf_c.append(app.cells[ac].timeframe[..]);
+                ws_load_cell_data(app, ind_arena, ac, tk[..], tf_c[..], 260);
+                ws_toast(app, str("Screener -> ", tk[..]));
+            }
+        },
+        ScreenerRefresh => {
+            ws_compute_p3_screener(app);
+            ws_toast(app, "Cross-Market Screener Refreshed");
         },
         ToggleSidePanel => {
             let target = if hb.arg0 == 1 { SidePanelTab.ObjectTree }
@@ -656,7 +711,10 @@ fn ws_dispatch_hit(
             if kt_replay::replay_step_back(app.replay) { ws_recompute_cell_indicators(app, ind_arena, ac); }
         },
         ReplayStepFwd => {
-            if kt_replay::replay_step_forward(app.replay) { ws_recompute_cell_indicators(app, ind_arena, ac); }
+            if kt_replay::replay_step_forward(app.replay) {
+                ws_recompute_cell_indicators(app, ind_arena, ac);
+                ws_paper_step_active_bar(app);
+            }
         },
         ReplaySpeedCycle => {
             app.replay.speed_bars_sec = if app.replay.speed_bars_sec < 1.0 { 1.0 }
@@ -1084,6 +1142,17 @@ fn ws_on_mouse_move(app: WorkspaceApp&, drawings: kt_draw::DrawingStore&, mx: f3
         app.drag_last_x = mx; app.drag_last_y = my;
         return;
     }
+    if app.drag_mode == 9 {
+        let ci = app.drag_cell;
+        let b0 = app.cells[ci].panes.panes[0].bounds;
+        let sc = app.cells[ci].panes.panes[0].scale;
+        let np = kt_render::y_to_price(my, sc, b0.y, b0.h);
+        if is_finite(np) && np > 0.0 {
+            let _ = ws_paper_modify_order(app, app.drag_order_id, np);
+        }
+        app.drag_last_x = mx; app.drag_last_y = my;
+        return;
+    }
 
     let hc, hr = ws_hit_test_grid_splitters(app, mx, my, win_w, win_h);
     app.hover_grid_col_sep = hc;
@@ -1304,6 +1373,18 @@ fn ws_on_mouse_down(
         return;
     }
 
+    // Draggable chart SL/TP/Limit order line handles (drag_mode == 9)
+    if ci == app.active_cell && app.order_line_hits.len > 0 {
+        for ol in app.order_line_hits {
+            if mx >= ol.tag_x && mx <= ol.tag_x + ol.tag_w && abs(my - ol.y) <= 10.0 {
+                app.drag_mode = 9;
+                app.drag_cell = ci;
+                app.drag_order_id = ol.order_id;
+                return;
+            }
+        }
+    }
+
     // Interactive drawing hit-test: select + drag anchor handle or move entire drawing
     let hit_did, hit_anc = hit_test_drawings(app, drawings, ci, mx, my);
     if hit_did > 0 {
@@ -1331,6 +1412,11 @@ fn ws_on_mouse_down(
 fn ws_on_mouse_up(app: WorkspaceApp&) {
     if app.drag_mode == 4 {
         app.cells[app.drag_cell].panes.dragging_sep_idx = -1;
+    }
+    if app.drag_mode == 9 && app.journal_path.len > 0 {
+        var acc = kt_exec::PaperAccount { .. };
+        ws_paper_to_acc(app, acc);
+        let _ = kt_store::save_paper_account_atomic(app.journal_path[..], acc);
     }
     app.drag_mode = 0;
 }
@@ -1554,12 +1640,14 @@ fn ws_on_key_down_full(
     let is_sym = match app.overlay { SymbolPicker => true, _ => false };
     let is_ind = match app.overlay { IndicatorPicker => true, _ => false };
     if is_sym && (key == "Return" || key == "Enter") {
-        // Load top filtered watchlist match, or arbitrary user-typed ticker!
+        // Load formula expression directly (e.g. ETHUSDT/BTCUSDT), top watchlist match, or custom ticker
         var matched_sym: u8[..32] = "";
-        for s in app.watchlist {
-            if app.search_query.len == 0 || contains_icase(s.ticker[..], app.search_query[..]) || contains_icase(s.description[..], app.search_query[..]) {
-                matched_sym.append(s.ticker[..]);
-                break;
+        if !kt_model::is_formula_symbol(app.search_query[..]) {
+            for s in app.watchlist {
+                if app.search_query.len == 0 || contains_icase(s.ticker[..], app.search_query[..]) || contains_icase(s.description[..], app.search_query[..]) {
+                    matched_sym.append(s.ticker[..]);
+                    break;
+                }
             }
         }
         if matched_sym.len == 0 && app.search_query.len > 0 {
@@ -1620,7 +1708,10 @@ fn ws_on_key_down_full(
         return;
     }
     if no_ov && app.replay.active && key == "Right" {
-        if kt_replay::replay_step_forward(app.replay) { ws_recompute_cell_indicators(app, ind_arena, ac); }
+        if kt_replay::replay_step_forward(app.replay) {
+            ws_recompute_cell_indicators(app, ind_arena, ac);
+            ws_paper_step_active_bar(app);
+        }
         return;
     }
     if no_ov && app.replay.active && key == "Left" {
@@ -1644,6 +1735,7 @@ fn ws_step_frame(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena&, dt_se
     }
     if app.replay.active && kt_replay::replay_tick(app.replay, dt_sec) {
         ws_recompute_cell_indicators(app, ind_arena, app.active_cell);
+        ws_paper_step_active_bar(app);
         dirty = true;
     }
     if app.live_mode {

@@ -292,5 +292,55 @@ fn main() {
     kt_ui::ws_render_frame(app, ind_arena, drawings, heatmap, canvas, 1440.0, 900.0, 1.0);
     assert(abs(app.cells[0].rect_h - full_cell_h) < 0.5);
 
-    write_stdout("ui_headless_tests passed (20/20)\n");
+    // 21. P3 Paper/Replay OMS, Draggable Order Lines (drag_mode=9), Cross-Market Screener & Formula Spread
+    // Open Paper OMS dock -> submit 1% risk Long Bracket -> verify position + 2 OCO working orders + chart lines
+    assert(click_action(app, ind_arena, drawings, heatmap, canvas, kt_ui::HitAction.ToggleBottomPanel, true, 3));
+    assert(click_action(app, ind_arena, drawings, heatmap, canvas, kt_ui::HitAction.PaperSubmitBracket, true, 1));
+    kt_ui::ws_render_frame(app, ind_arena, drawings, heatmap, canvas, 1440.0, 900.0, 1.0);
+    assert(app.paper_positions.len == 1 && app.paper_positions[0].side == 1);
+    var working_cnt: i64 = 0;
+    for po in app.paper_orders {
+        if match po.status { Working => true, _ => false } { working_cnt += 1; }
+    }
+    assert(working_cnt == 2 && app.order_line_hits.len >= 1);
+    // Drag first visible order line tag vertically (drag_mode == 9) -> verify order price mutates
+    let ol0 = app.order_line_hits[0];
+    let px_before = ol0.price;
+    kt_ui::ws_on_mouse_down(app, ind_arena, drawings, heatmap, ol0.tag_x + 12.0, ol0.y, 1, 1, 1440.0, 900.0);
+    assert(app.drag_mode == 9 && app.drag_order_id == ol0.order_id);
+    kt_ui::ws_on_mouse_move(app, drawings, ol0.tag_x + 12.0, ol0.y - 18.0, 1440.0, 900.0);
+    kt_ui::ws_on_mouse_up(app);
+    assert(app.drag_mode == 0);
+    var modified_ok = false;
+    for po in app.paper_orders {
+        if po.id == ol0.order_id {
+            let np = match po.kind { Stop => po.stop_price, StopLimit => po.stop_price, _ => po.limit_price };
+            if abs(np - px_before) > 1e-6 { modified_ok = true; }
+        }
+    }
+    assert(modified_ok);
+    // Close position manually -> verifies Trade Journal logs entry & OCO working orders cancelled
+    assert(click_action(app, ind_arena, drawings, heatmap, canvas, kt_ui::HitAction.PaperClosePos));
+    assert(app.paper_journal.len == 1);
+    assert(app.paper_positions[0].side == 0);
+    // Open Screener tab -> verifies 6-asset MTF confluence scan -> click first row -> switch to Journal tab
+    assert(click_action(app, ind_arena, drawings, heatmap, canvas, kt_ui::HitAction.ToggleBottomPanel, true, 4));
+    kt_ui::ws_render_frame(app, ind_arena, drawings, heatmap, canvas, 1440.0, 900.0, 1.0);
+    assert(app.scan_ready && app.scan_rows.len == 6);
+    assert(click_action(app, ind_arena, drawings, heatmap, canvas, kt_ui::HitAction.ScreenerPickRow, true, 0));
+    assert(app.cells[0].symbol.ticker[..] == app.scan_rows[0].symbol[..]);
+    assert(click_action(app, ind_arena, drawings, heatmap, canvas, kt_ui::HitAction.ToggleBottomPanel, true, 5));
+    kt_ui::ws_render_frame(app, ind_arena, drawings, heatmap, canvas, 1440.0, 900.0, 1.0);
+    assert(click_action(app, ind_arena, drawings, heatmap, canvas, kt_ui::HitAction.ToggleBottomPanel, true, 0));
+    // Symbol Picker formula spread expression (ETHUSDT/BTCUSDT) -> transparent synthetic chart load
+    app.sync_symbol = false;
+    kt_ui::ws_on_key_down_full(app, ind_arena, drawings, "/", false, false, false, 1440.0, 900.0);
+    let fexpr: const u8[:] = "ETHUSDT/BTCUSDT";
+    for ch in fexpr { kt_ui::ws_on_text_input(app, ch); }
+    kt_ui::ws_on_key_down_full(app, ind_arena, drawings, "Return", false, false, false, 1440.0, 900.0);
+    assert(app.cells[0].symbol.ticker[..] == "ETHUSDT/BTCUSDT");
+    assert(app.cells[0].source_label[..] == "FORMULA DEMO");
+    assert(app.cells[0].disp_len > 100);
+
+    write_stdout("ui_headless_tests passed (21/21)\n");
 }

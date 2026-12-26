@@ -305,6 +305,12 @@ fn run_interactive_desktop(live: bool, light: bool, start_sym: const u8[:], star
         app.persist_enabled = true;
         let _ = kt_ui::ws_load_workspace(app, ind_arena, drawings);
     }
+    var jrn_p: u8[>..] = [];
+    if kt_store::default_journal_path(jrn_p) && jrn_p.len <= 256 {
+        app.journal_path.clear();
+        app.journal_path.append(jrn_p[..]);
+        let _ = kt_ui::ws_paper_load_file(app);
+    }
     if light {
         app.theme_mode = kt_theme::ThemeMode.Light;
         app.tokens = kt_theme::tokens_for_mode(kt_theme::ThemeMode.Light);
@@ -338,7 +344,26 @@ fn run_interactive_desktop(live: bool, light: bool, start_sym: const u8[:], star
                 kt_ui::ws_on_mouse_move(app, drawings, ev.x / pd, ev.y / pd, lw, lh);
             } else if ev.kind == gfx::EVENT_MOUSE_BUTTON {
                 if ev.down {
-                    kt_ui::ws_on_mouse_down(app, ind_arena, drawings, heatmap, ev.x / pd, ev.y / pd, ev.button, ev.clicks, lw, lh);
+                    let mx_l = ev.x / pd;
+                    let my_l = ev.y / pd;
+                    let no_ov = match app.overlay { None => true, _ => false };
+                    let ac_d = clamp(app.active_cell as i64, 0, 15);
+                    var dom_placed = false;
+                    if ev.button == 1 && no_ov && app.show_dom && live_ob.synced {
+                        let dpx, is_bid, dhit = kt_render::dom_hit_price_at_y(
+                            app.cells[ac_d].panes.panes[0].bounds,
+                            app.cells[ac_d].panes.panes[0].scale,
+                            live_ob, mx_l, my_l,
+                        );
+                        if dhit {
+                            let oid = kt_ui::ws_paper_submit_limit_at(app, is_bid, dpx);
+                            kt_ui::ws_toast(app, if oid > 0 { "DOM Limit Order Placed" } else { "DOM Order Rejected" });
+                            dom_placed = true;
+                        }
+                    }
+                    if !dom_placed {
+                        kt_ui::ws_on_mouse_down(app, ind_arena, drawings, heatmap, mx_l, my_l, ev.button, ev.clicks, lw, lh);
+                    }
                 } else {
                     kt_ui::ws_on_mouse_up(app);
                 }
@@ -356,7 +381,9 @@ fn run_interactive_desktop(live: bool, light: bool, start_sym: const u8[:], star
             }
         }
 
-        let _ = kt_ui::ws_pump_live_stream(app, ind_arena, ws_stream);
+        if kt_ui::ws_pump_live_stream(app, ind_arena, ws_stream) {
+            kt_ui::ws_paper_step_active_bar(app);
+        }
         if live && (heatmap.enabled || app.show_dom) {
             let ac = clamp(app.active_cell as i64, 0, 15);
             let sym = app.cells[ac].symbol.ticker[..];
