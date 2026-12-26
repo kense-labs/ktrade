@@ -1070,36 +1070,50 @@ fn paint_bottom_dock(c: kt_gpu::KtCanvas&, app: WorkspaceApp&, win_w: f32, win_h
     let is_po = match app.bottom_panel { PaperOrders => true, _ => false };
     let is_sc = match app.bottom_panel { Screener => true, _ => false };
     let is_jn = match app.bottom_panel { Journal => true, _ => false };
+    let is_op = match app.bottom_panel { Options => true, _ => false };
+    let is_fa = match app.bottom_panel { MacroFa => true, _ => false };
 
     var tx = dx + 8.0;
-    let t1_h = ws_push_hit(app, tx, dy + 3.0, 92.0, 22.0, HitAction.ToggleBottomPanel, 1, 0, 1);
-    if is_st { kt_gpu::canvas_rounded_rect(c, tx, dy + 3.0, 92.0, 22.0, 4.0, kt_theme::with_alpha(tok.accent, 0.22)); }
-    else if t1_h { kt_gpu::canvas_rounded_rect(c, tx, dy + 3.0, 92.0, 22.0, 4.0, tok.hover); }
-    kt_gpu::canvas_text_vcenter(c, tx, dy + 3.0, 22.0, "Strategy", 11.0, kt_gpu::FontWeight.SemiBold, false, if is_st { tok.accent_bright } else { tok.fg_muted }, kt_gpu::TextAlign.Center, 92.0);
-    tx += 96.0;
+    let t1_h = ws_push_hit(app, tx, dy + 3.0, 74.0, 22.0, HitAction.ToggleBottomPanel, 1, 0, 1);
+    if is_st { kt_gpu::canvas_rounded_rect(c, tx, dy + 3.0, 74.0, 22.0, 4.0, kt_theme::with_alpha(tok.accent, 0.22)); }
+    else if t1_h { kt_gpu::canvas_rounded_rect(c, tx, dy + 3.0, 74.0, 22.0, 4.0, tok.hover); }
+    kt_gpu::canvas_text_vcenter(c, tx, dy + 3.0, 22.0, "Strategy", 10.5, kt_gpu::FontWeight.SemiBold, false, if is_st { tok.accent_bright } else { tok.fg_muted }, kt_gpu::TextAlign.Center, 74.0);
+    tx += 77.0;
 
-    let t2_h = ws_push_hit(app, tx, dy + 3.0, 92.0, 22.0, HitAction.ToggleBottomPanel, 2, 0, 1);
-    if is_rk { kt_gpu::canvas_rounded_rect(c, tx, dy + 3.0, 92.0, 22.0, 4.0, kt_theme::with_alpha(tok.accent, 0.22)); }
-    else if t2_h { kt_gpu::canvas_rounded_rect(c, tx, dy + 3.0, 92.0, 22.0, 4.0, tok.hover); }
-    kt_gpu::canvas_text_vcenter(c, tx, dy + 3.0, 22.0, "Risk & VaR", 11.0, kt_gpu::FontWeight.SemiBold, false, if is_rk { tok.accent_bright } else { tok.fg_muted }, kt_gpu::TextAlign.Center, 92.0);
-    tx += 96.0;
+    let t2_h = ws_push_hit(app, tx, dy + 3.0, 62.0, 22.0, HitAction.ToggleBottomPanel, 2, 0, 1);
+    if is_rk { kt_gpu::canvas_rounded_rect(c, tx, dy + 3.0, 62.0, 22.0, 4.0, kt_theme::with_alpha(tok.accent, 0.22)); }
+    else if t2_h { kt_gpu::canvas_rounded_rect(c, tx, dy + 3.0, 62.0, 22.0, 4.0, tok.hover); }
+    kt_gpu::canvas_text_vcenter(c, tx, dy + 3.0, 22.0, "Risk", 10.5, kt_gpu::FontWeight.SemiBold, false, if is_rk { tok.accent_bright } else { tok.fg_muted }, kt_gpu::TextAlign.Center, 62.0);
+    tx += 65.0;
 
-    let t3_h = ws_push_hit(app, tx, dy + 3.0, 94.0, 22.0, HitAction.ToggleBottomPanel, 3, 0, 1);
-    if is_po { kt_gpu::canvas_rounded_rect(c, tx, dy + 3.0, 94.0, 22.0, 4.0, kt_theme::with_alpha(tok.accent, 0.22)); }
-    else if t3_h { kt_gpu::canvas_rounded_rect(c, tx, dy + 3.0, 94.0, 22.0, 4.0, tok.hover); }
-    kt_gpu::canvas_text_vcenter(c, tx, dy + 3.0, 22.0, "Paper OMS", 11.0, kt_gpu::FontWeight.SemiBold, false, if is_po { tok.accent_bright } else { tok.fg_muted }, kt_gpu::TextAlign.Center, 94.0);
-    tx += 98.0;
+    let t3_h = ws_push_hit(app, tx, dy + 3.0, 68.0, 22.0, HitAction.ToggleBottomPanel, 3, 0, 1);
+    if is_po { kt_gpu::canvas_rounded_rect(c, tx, dy + 3.0, 68.0, 22.0, 4.0, kt_theme::with_alpha(tok.accent, 0.22)); }
+    else if t3_h { kt_gpu::canvas_rounded_rect(c, tx, dy + 3.0, 68.0, 22.0, 4.0, tok.hover); }
+    kt_gpu::canvas_text_vcenter(c, tx, dy + 3.0, 22.0, "Paper", 10.5, kt_gpu::FontWeight.SemiBold, false, if is_po { tok.accent_bright } else { tok.fg_muted }, kt_gpu::TextAlign.Center, 68.0);
+    tx += 71.0;
 
-    let t4_h = ws_push_hit(app, tx, dy + 3.0, 82.0, 22.0, HitAction.ToggleBottomPanel, 4, 0, 1);
-    if is_sc { kt_gpu::canvas_rounded_rect(c, tx, dy + 3.0, 82.0, 22.0, 4.0, kt_theme::with_alpha(tok.accent, 0.22)); }
-    else if t4_h { kt_gpu::canvas_rounded_rect(c, tx, dy + 3.0, 82.0, 22.0, 4.0, tok.hover); }
-    kt_gpu::canvas_text_vcenter(c, tx, dy + 3.0, 22.0, "Screener", 11.0, kt_gpu::FontWeight.SemiBold, false, if is_sc { tok.accent_bright } else { tok.fg_muted }, kt_gpu::TextAlign.Center, 82.0);
-    tx += 86.0;
+    let t4_h = ws_push_hit(app, tx, dy + 3.0, 70.0, 22.0, HitAction.ToggleBottomPanel, 4, 0, 1);
+    if is_sc { kt_gpu::canvas_rounded_rect(c, tx, dy + 3.0, 70.0, 22.0, 4.0, kt_theme::with_alpha(tok.accent, 0.22)); }
+    else if t4_h { kt_gpu::canvas_rounded_rect(c, tx, dy + 3.0, 70.0, 22.0, 4.0, tok.hover); }
+    kt_gpu::canvas_text_vcenter(c, tx, dy + 3.0, 22.0, "Screener", 10.5, kt_gpu::FontWeight.SemiBold, false, if is_sc { tok.accent_bright } else { tok.fg_muted }, kt_gpu::TextAlign.Center, 70.0);
+    tx += 73.0;
 
-    let t5_h = ws_push_hit(app, tx, dy + 3.0, 74.0, 22.0, HitAction.ToggleBottomPanel, 5, 0, 1);
-    if is_jn { kt_gpu::canvas_rounded_rect(c, tx, dy + 3.0, 74.0, 22.0, 4.0, kt_theme::with_alpha(tok.accent, 0.22)); }
-    else if t5_h { kt_gpu::canvas_rounded_rect(c, tx, dy + 3.0, 74.0, 22.0, 4.0, tok.hover); }
-    kt_gpu::canvas_text_vcenter(c, tx, dy + 3.0, 22.0, "Journal", 11.0, kt_gpu::FontWeight.SemiBold, false, if is_jn { tok.accent_bright } else { tok.fg_muted }, kt_gpu::TextAlign.Center, 74.0);
+    let t5_h = ws_push_hit(app, tx, dy + 3.0, 64.0, 22.0, HitAction.ToggleBottomPanel, 5, 0, 1);
+    if is_jn { kt_gpu::canvas_rounded_rect(c, tx, dy + 3.0, 64.0, 22.0, 4.0, kt_theme::with_alpha(tok.accent, 0.22)); }
+    else if t5_h { kt_gpu::canvas_rounded_rect(c, tx, dy + 3.0, 64.0, 22.0, 4.0, tok.hover); }
+    kt_gpu::canvas_text_vcenter(c, tx, dy + 3.0, 22.0, "Journal", 10.5, kt_gpu::FontWeight.SemiBold, false, if is_jn { tok.accent_bright } else { tok.fg_muted }, kt_gpu::TextAlign.Center, 64.0);
+    tx += 67.0;
+
+    let t6_h = ws_push_hit(app, tx, dy + 3.0, 68.0, 22.0, HitAction.ToggleBottomPanel, 6, 0, 1);
+    if is_op { kt_gpu::canvas_rounded_rect(c, tx, dy + 3.0, 68.0, 22.0, 4.0, kt_theme::with_alpha(tok.accent, 0.22)); }
+    else if t6_h { kt_gpu::canvas_rounded_rect(c, tx, dy + 3.0, 68.0, 22.0, 4.0, tok.hover); }
+    kt_gpu::canvas_text_vcenter(c, tx, dy + 3.0, 22.0, "Options", 10.5, kt_gpu::FontWeight.SemiBold, false, if is_op { tok.accent_bright } else { tok.fg_muted }, kt_gpu::TextAlign.Center, 68.0);
+    tx += 71.0;
+
+    let t7_h = ws_push_hit(app, tx, dy + 3.0, 76.0, 22.0, HitAction.ToggleBottomPanel, 7, 0, 1);
+    if is_fa { kt_gpu::canvas_rounded_rect(c, tx, dy + 3.0, 76.0, 22.0, 4.0, kt_theme::with_alpha(tok.accent, 0.22)); }
+    else if t7_h { kt_gpu::canvas_rounded_rect(c, tx, dy + 3.0, 76.0, 22.0, 4.0, tok.hover); }
+    kt_gpu::canvas_text_vcenter(c, tx, dy + 3.0, 22.0, "Macro/FA", 10.5, kt_gpu::FontWeight.SemiBold, false, if is_fa { tok.accent_bright } else { tok.fg_muted }, kt_gpu::TextAlign.Center, 76.0);
 
     if is_st {
         let run_h = ws_push_hit(app, dx + dw - 104.0, dy + 4.0, 68.0, 20.0, HitAction.RunInstitutionalBacktest, 0, 0, 1);
@@ -1109,6 +1123,10 @@ fn paint_bottom_dock(c: kt_gpu::KtCanvas&, app: WorkspaceApp&, win_w: f32, win_h
         let ref_h = ws_push_hit(app, dx + dw - 104.0, dy + 4.0, 68.0, 20.0, HitAction.ScreenerRefresh, 0, 0, 1);
         kt_gpu::canvas_rounded_rect(c, dx + dw - 104.0, dy + 4.0, 68.0, 20.0, 4.0, if ref_h { tok.accent_bright } else { tok.accent });
         kt_gpu::canvas_text_vcenter(c, dx + dw - 104.0, dy + 4.0, 20.0, "Scan", 10.5, kt_gpu::FontWeight.SemiBold, false, tok.fg_on_fill, kt_gpu::TextAlign.Center, 68.0);
+    } else if is_op || is_fa {
+        let rp4_h = ws_push_hit(app, dx + dw - 104.0, dy + 4.0, 68.0, 20.0, HitAction.RefreshP4Tab, 0, 0, 1);
+        kt_gpu::canvas_rounded_rect(c, dx + dw - 104.0, dy + 4.0, 68.0, 20.0, 4.0, if rp4_h { tok.accent_bright } else { tok.accent });
+        kt_gpu::canvas_text_vcenter(c, dx + dw - 104.0, dy + 4.0, 20.0, "Refresh", 10.5, kt_gpu::FontWeight.SemiBold, false, tok.fg_on_fill, kt_gpu::TextAlign.Center, 68.0);
     }
 
     let cls_h = ws_push_hit(app, dx + dw - 28.0, dy + 4.0, 22.0, 20.0, HitAction.ToggleBottomPanel, 0, 0, 1);
@@ -1164,7 +1182,7 @@ fn paint_bottom_dock(c: kt_gpu::KtCanvas&, app: WorkspaceApp&, win_w: f32, win_h
         kt_gpu::canvas_fill_rect(c, dx + 6.0, body_y, card_w, body_h, tok.surface);
         kt_gpu::canvas_stroke_rect(c, dx + 6.0, body_y, card_w, body_h, 1.0, tok.border_soft);
         kt_gpu::canvas_fill_rect(c, dx + 7.0, body_y + 1.0, card_w - 2.0, 24.0, tok.surface_sunken);
-        kt_gpu::canvas_text_vcenter(c, dx + 14.0, body_y + 1.0, 24.0, "VERIFIED POSITION SIZER (k verify proved)  |  CB: ARMED", 10.0, kt_gpu::FontWeight.SemiBold, true, tok.up, kt_gpu::TextAlign.Left, card_w - 16.0);
+        kt_gpu::canvas_text_vcenter(c, dx + 14.0, body_y + 1.0, 24.0, if app.risk_linked_oms { "VERIFIED POSITION SIZER  |  OMS EXPOSURE LINKED  |  STRESS TEST" } else { "VERIFIED POSITION SIZER (k verify proved)  |  CB: ARMED" }, 10.0, kt_gpu::FontWeight.SemiBold, true, tok.up, kt_gpu::TextAlign.Left, card_w - 16.0);
 
         let rp = app.risk_plan;
         var l1: u8[>..] = [];
@@ -1190,9 +1208,12 @@ fn paint_bottom_dock(c: kt_gpu::KtCanvas&, app: WorkspaceApp&, win_w: f32, win_h
         l3.append("x  |  Allowed: ");
         l3.append(if rp.allowed { "YES" } else { "NO" });
 
-        kt_gpu::canvas_text_vcenter(c, dx + 14.0, body_y + 34.0, 22.0, l1[..], 11.0, kt_gpu::FontWeight.Medium, true, tok.fg_bright, kt_gpu::TextAlign.Left, card_w - 20.0);
-        kt_gpu::canvas_text_vcenter(c, dx + 14.0, body_y + 62.0, 22.0, l2[..], 11.0, kt_gpu::FontWeight.Regular, true, tok.fg, kt_gpu::TextAlign.Left, card_w - 20.0);
-        kt_gpu::canvas_text_vcenter(c, dx + 14.0, body_y + 90.0, 22.0, l3[..], 11.0, kt_gpu::FontWeight.Regular, true, if rp.allowed { tok.up } else { tok.danger }, kt_gpu::TextAlign.Left, card_w - 20.0);
+        kt_gpu::canvas_text_vcenter(c, dx + 14.0, body_y + 30.0, 20.0, l1[..], 10.5, kt_gpu::FontWeight.Medium, true, tok.fg_bright, kt_gpu::TextAlign.Left, card_w - 20.0);
+        kt_gpu::canvas_text_vcenter(c, dx + 14.0, body_y + 52.0, 20.0, l2[..], 10.5, kt_gpu::FontWeight.Regular, true, tok.fg, kt_gpu::TextAlign.Left, card_w - 20.0);
+        kt_gpu::canvas_text_vcenter(c, dx + 14.0, body_y + 74.0, 20.0, l3[..], 10.5, kt_gpu::FontWeight.Regular, true, if rp.allowed { tok.up } else { tok.danger }, kt_gpu::TextAlign.Left, card_w - 20.0);
+        if body_h >= 148.0 {
+            kt_render::paint_stress_test_strip(c, tok, dx + 12.0, body_y + 98.0, card_w - 12.0, min(54.0, body_h - 104.0), app.stress_results);
+        }
 
         var sym0: u8[..16] = "";
         let tk = app.cells[clamp(app.active_cell as i64, 0, 15)].symbol.ticker[..];
@@ -1286,5 +1307,44 @@ fn paint_bottom_dock(c: kt_gpu::KtCanvas&, app: WorkspaceApp&, win_w: f32, win_h
             c, tok, dx + 6.0, body_y, dw - 12.0, body_h,
             app.paper_journal[..], eq_u, app.paper_cash_cents / 100.0, app.paper_margin_cents / 100.0,
         );
+        // Clickable trade rows -> Jump directly to entry/exit bar on chart
+        let row_h: f32 = 21.0;
+        let max_rows = max(1, floor((body_h - 30.0) / row_h) as i64);
+        let show_n = min(app.paper_journal.len, max_rows);
+        for k in 0..show_n {
+            let jidx = app.paper_journal.len - 1 - k;
+            let ry = body_y + 27.0 + k * row_h;
+            let _ = ws_push_hit(app, dx + 8.0, ry, dw - 16.0, row_h - 1.0, HitAction.JumpToTradeBar, 0, jidx, 1);
+        }
+    } else if is_op {
+        var surf = kt_options::OptionSurfaceSummary {
+            spot: app.opt_spot, dvol: app.opt_dvol, atm_iv: app.opt_atm_iv,
+            skew_25d: app.opt_skew_25d, put_call_oi_rat: app.opt_pc_oi,
+            max_pain: app.opt_max_pain, zero_gamma_flip: app.opt_zero_flip,
+            total_net_gex: app.opt_net_gex, contract_count: app.opt_rows.len, ..
+        };
+        surf.underlying.clear(); surf.underlying.append(app.opt_underlying[..]);
+        for r in app.opt_rows { surf.rows.push(r); }
+        kt_render::paint_options_gex_and_smile(c, tok, dx + 6.0, body_y, dw - 12.0, body_h, surf, app.opt_source[..]);
+    } else if is_fa {
+        let left_w_fa = max(220.0, (dw - 18.0) * 0.54);
+        let right_x_fa = dx + 6.0 + left_w_fa + 6.0;
+        let right_w_fa = max(160.0, dw - left_w_fa - 18.0);
+        let fa = app.fa_snap;
+        var qrevs: f64[>..] = []; var qfcfs: f64[>..] = [];
+        for i in 0..fa.quarter_count { qrevs.push(fa.quarters[i].revenue_m); qfcfs.push(fa.quarters[i].fcf_m); }
+        let yc = app.yc_snap;
+        var ycl: u8[..12][6] = [""; 6]; var ycr: f64[>..] = [];
+        for i in 0..yc.count { ycl[i] = yc.points[i].label; ycr.push(yc.points[i].rate_pct); }
+        let tk = app.cells[clamp(app.active_cell as i64, 0, 15)].symbol.ticker[..];
+        kt_render::paint_fundamentals_or_macro_panel(
+            c, tok, dx + 6.0, body_y, left_w_fa, body_h, tk,
+            fa.valid, fa.source_label[..],
+            fa.ttm_revenue_b, fa.ttm_fcf_b, fa.rev_yoy_pct, fa.net_margin_pct,
+            fa.pe_ratio, fa.ps_ratio, fa.fcf_yield_pct, fa.net_cash_b,
+            fa.quarter_count, qrevs[..], qfcfs[..],
+            yc.count, ycl[..], ycr[..], yc.spread_long_short_bps, yc.regime[..], app.stat_arb,
+        );
+        kt_render::paint_seasonality_grid(c, tok, right_x_fa, body_y, right_w_fa, body_h, app.season_rep);
     }
 }

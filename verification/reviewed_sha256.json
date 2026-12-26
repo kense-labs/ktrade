@@ -1,4 +1,5 @@
 {
+  "pkg:ktrade_core/kt_core/analytics/seasonality.k": "56e3b55c605f4aafeeb2018e4b3711af7cf7ca16281cd91a7ea1ec4da2317733",
   "pkg:ktrade_core/kt_core/backtest/simulator.k": "45a659d9a9eac51320bcae0a5f869f7fab63f1a0e4afbb7bd52adff0d0d437a1",
   "pkg:ktrade_core/kt_core/data/bar_store.k": "8ec250fd2dac5b81564fac9ba7df0ead6b67878b7a1800522edf5766f2c53663",
   "pkg:ktrade_core/kt_core/drawings/drawings.k": "ff37ee82a53f9e3bfce0a32a29dabecfc87373e80740ca29cd31cad08a11f8e2",
@@ -6,11 +7,14 @@
   "pkg:ktrade_core/kt_core/indicators/math_ops.k": "69f33d2bbae8efe0c330ce8a0747346bc2aae85ed9bf2ac512cbad1e1efe0c21",
   "pkg:ktrade_core/kt_core/model/formula_expr.k": "b5458ea31b705111fe271321ad459046574f90685371ce19da00f3675cf12353",
   "pkg:ktrade_core/kt_core/model/ohlcv.k": "dbb25641a92b68639d27b13f6592209dd31980ab436f7ba1adf3197ab8fb1c23",
+  "pkg:ktrade_core/kt_core/options/black_scholes.k": "b99777bc92c000cefbb03e993a10f34d60d614c4ed2cd4dc1430407bdf915881",
   "pkg:ktrade_core/kt_core/orderflow/orderbook.k": "84b45adc292899e6d9f580b929cff0f199cad2662c21295b9b368663bceab6bd",
   "pkg:ktrade_core/kt_core/replay/replay.k": "187b56ddc81d18c586c2742a046785ae9fa86cbbba6c4fb81656e2b7350ef865",
   "pkg:ktrade_core/kt_core/risk/position_sizer.k": "d036949f9bb42cef4cdad19f961081cab32f9ae2af809ddf711df77b850ab187",
   "pkg:ktrade_core/kt_core/screener/scanner.k": "e7195e7c21d4ae6932a4956d7b8593c1c1c6da473c4969c02f8bcbc7741a6111",
-  "pkg:ktrade_core/kt_core/scripting/engine.k": "14486b93edf660d06e473b3740f5c94c210b67f86681bd7f0592f63b413b3555",
+  "pkg:ktrade_core/kt_core/scripting/engine.k": "452bb9609185a53c072cb9995daadc6033bb03a1d2c11ce0c7425a49e7fe3ef3",
+  "pkg:ktrade_data/kt_data/deribit_options.k": "743b085a18193ebd4dac90a89bb5b6132fe9ad74af7f317e702f99530d783ede",
+  "pkg:ktrade_data/kt_data/fundamentals.k": "68d12e96d5aa8afcdbf168a3d8ed535281d16d70daea1a15b2b61164ce1be144",
   "pkg:ktrade_data/kt_data/journal_store.k": "b91d54bdea3ef56e02ddbadc27edf894fe38c5c46525bf620301912cdaa6a796",
   "pkg:ktrade_data/kt_data/live_providers.k": "93b70374336d1c34f14c6c9f14d303730ca2498dfd861e9ffa6e346dac72ec20",
   "pkg:ktrade_data/kt_data/persistence.k": "c4490194c9052a00c005cff6a5311b172772b23860cf6463eca54ffdf94b813d",
@@ -19,8 +23,8 @@
   "specs/tla/KTradePaperOMS.tla": "17c3a34b47252737554accb9c10e0d9ba456a97552d5e6fdc3f887bdf464f125",
   "specs/tla/KTradeSync.frozen": "583f8da92096eb797c01d029c22a04e9ad7e3feda36442ca513606898b26eacc",
   "specs/tla/KTradeSync.tla": "c8277fea79541f54142a5307fbcd4eeaf3ac0a20aaacd4b706a791ae863c318e",
-  "src/ui/app_controller.k": "030a634c9fc3e1651cafd33bf1bd8a142d2d6cdecf00f1cfa5cb64ca2c822e57",
+  "src/ui/app_controller.k": "85f329edb4d988649f7e44ac8b1c588518215f01207d552bca2d7e3bead3e5a4",
   "src/ui/overlays.k": "4f61e0e04effcc712665c6e79c3877a4e95b03d88960d421c04832ec0a0a8c47",
-  "src/ui/workspace_state.k": "8c4ced971e04d6b412e96d76cb5023e343fd165b9c7d4dd0df4860f872068ca1",
+  "src/ui/workspace_state.k": "007fef50912b5136e0c892f47557a369ecfc2a9e5b7042a40ef421a777e18a64",
   "verification/ktrade_invariants.smt2": "95a5774a566d9504ce7f452e9d6982d2d09c8366417fc0a2edf849f0817c50c4"
 }

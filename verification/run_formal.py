@@ -37,8 +37,12 @@ SIMULATOR = "pkg:ktrade_core/kt_core/backtest/simulator.k"
 PAPER_OMS = "pkg:ktrade_core/kt_core/execution/paper_oms.k"
 FORMULA = "pkg:ktrade_core/kt_core/model/formula_expr.k"
 SCREENER = "pkg:ktrade_core/kt_core/screener/scanner.k"
+OPTIONS = "pkg:ktrade_core/kt_core/options/black_scholes.k"
+SEASONALITY = "pkg:ktrade_core/kt_core/analytics/seasonality.k"
 PERSIST = "pkg:ktrade_data/kt_data/persistence.k"
 JOURNAL_STORE = "pkg:ktrade_data/kt_data/journal_store.k"
+DERIBIT_OPTIONS = "pkg:ktrade_data/kt_data/deribit_options.k"
+FUNDAMENTALS = "pkg:ktrade_data/kt_data/fundamentals.k"
 WORKSPACE = "src/ui/workspace_state.k"
 OVERLAYS = "src/ui/overlays.k"
 
@@ -183,7 +187,8 @@ def check_bindings():
     pkg_dirs = load_locked_pkg_dirs()
     reviewed = json.loads(BINDINGS.read_text())
     paths = {path for anchors, _ in SOURCES for path, *_ in anchors}
-    paths.update({PERSIST, JOURNAL_STORE, ORDERBOOK, RISK, SIMULATOR, PAPER_OMS, FORMULA, SCREENER,
+    paths.update({PERSIST, JOURNAL_STORE, DERIBIT_OPTIONS, FUNDAMENTALS,
+                  ORDERBOOK, RISK, SIMULATOR, PAPER_OMS, FORMULA, SCREENER, OPTIONS, SEASONALITY,
                   "src/ui/app_controller.k",
                   "verification/ktrade_invariants.smt2", "specs/tla/KTradeSync.tla",
                   "specs/tla/KTradeSync.frozen", "specs/tla/KTradeOrderBookSync.tla",

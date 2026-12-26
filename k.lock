@@ -3,9 +3,9 @@ project	ktrade	.	0.1.0	13f4e304567c0d428e4003275d58cb99709e527b08409ebe5344b6d3b
 git	kgpui	https://github.com/kense-labs/KGPUI	1.1.2	f61ea792c8bf672283e64e98170b00bacf19c476	903585ca643e148f2a28fbef6bc84ee26a30baad641117647b4fce828c308801	^1.1.2
 git	gfx	https://github.com/kense-labs/k-gfx	1.0.0	273ba3f0521d2eb3294163b749e7954a71e8a33f	adeb7107be6d3a7fe2e8b98f6435be080936fab9de54ea45f72ff2a63b5543a0	main
 git	ui	https://github.com/kense-labs/k-ui	0.8.3	facf154d92726b506139a4d109bab4f38e54dbe7	06c7b08653ed56d9891fd06547e14d293410491e5d23db5e11f1e73537739484	main
-git	ktrade_core	https://github.com/kense-labs/ktrade-core	0.1.0	2c68ff50ebf28f90f379104f6cc12f26a5aaf6f2	01c1bb3551dbf32c271fdc03768b9c326586cf70e7504cfd4bb60e7a2211ade8	main
-git	ktrade_data	https://github.com/kense-labs/ktrade-data	0.1.0	e18a2c11e82a0f2f528e1259970079cdc32ecff1	7fab39a68e5f668c13ab16ddb922a5900ac7c1e2523489db87039ddd4b303804	main
-git	ktrade_render	https://github.com/kense-labs/ktrade-render	0.1.0	b3c57310e16e6b63d9d202c78d7819d868c4726c	89297644283be4e5dc50d84e0789456e8517cdef29c524cf09b1d23f5030679d	main
+git	ktrade_core	https://github.com/kense-labs/ktrade-core	0.1.0	6fa216894504ee17949d18723a2db881ba25a20b	7ce188893d7d300d2efe9ca298b72269fd2c026050ef0628bf411d7d6316fd58	main
+git	ktrade_data	https://github.com/kense-labs/ktrade-data	0.1.0	ba6adc5a639aec73a969aed93687afd04bb3a4cf	4d7abf9580626f861c088253b18f01cec678347ca632b9f82a94172ad9112732	main
+git	ktrade_render	https://github.com/kense-labs/ktrade-render	0.1.0	9e3939bc7f0179e822e8dec7231db4aeea0e64b5	72012dcf7ec8854a0261a828ca83082e47730cf7b3c31173f2fe9d4b3b8d328b	main
 git	kense_plugin_protocol	https://github.com/kense-labs/kense-plugin-protocol	0.1.0	7151b8182657d16c3e3ab4f03ef53b7ae3f54a93	80670fbf6d8a6d3044b79d6065fd1fc92de02d266dcdc948893e4fcc0e0e5156	main
 edge	0	1	run	^1.1.2
 edge	0	2	run	main
@@ -19,4 +19,4 @@ edge	6	7	run	main
 edge	6	2	run	main
 edge	6	3	run	main
 edge	7	4	run	main
-checksum	9b1863bf38f9afc49bd8b96e126d4ba46cf1ef41cb45cba7e0a91b8bbd672564
+checksum	0556da6b901a5fef86bc5e996bc23d53fce83ed8c3e923a932d31ad5e0265300

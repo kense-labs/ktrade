@@ -342,5 +342,31 @@ fn main() {
     assert(app.cells[0].source_label[..] == "FORMULA DEMO");
     assert(app.cells[0].disp_len > 100);
 
-    write_stdout("ui_headless_tests passed (21/21)\n");
+    // 22. P4 Options GEX/IV Smile, SEC XBRL FA & Seasonality, OMS-linked Stress Tests & Click-to-Bar Jump
+    kt_ui::ws_load_cell_data(app, ind_arena, 0, "NVDA", "1D", 260);
+    // Open Bottom Dock via Trade chip (3), then switch to Options tab (6) -> verifies BSM surface + Max Pain + GEX rows
+    assert(click_action(app, ind_arena, drawings, heatmap, canvas, kt_ui::HitAction.ToggleBottomPanel, true, 3));
+    assert(click_action(app, ind_arena, drawings, heatmap, canvas, kt_ui::HitAction.ToggleBottomPanel, true, 6));
+    kt_ui::ws_render_frame(app, ind_arena, drawings, heatmap, canvas, 1440.0, 900.0, 1.0);
+    assert(app.opt_ready && app.opt_rows.len == 11 && app.opt_max_pain > 0.0);
+    // Switch to Macro/FA dock on NVDA -> verifies SEC XBRL demo fundamentals (8 quarters) + 12-month seasonality
+    assert(click_action(app, ind_arena, drawings, heatmap, canvas, kt_ui::HitAction.ToggleBottomPanel, true, 7));
+    kt_ui::ws_render_frame(app, ind_arena, drawings, heatmap, canvas, 1440.0, 900.0, 1.0);
+    assert(app.fa_ready && app.fa_snap.valid && app.fa_snap.quarter_count == 8 && app.season_rep.total_samples > 100);
+    // Submit bracket on NVDA -> switch to Risk & VaR -> verifies OMS-linked 4 Black-Swan stress scenarios
+    assert(click_action(app, ind_arena, drawings, heatmap, canvas, kt_ui::HitAction.ToggleBottomPanel, true, 3));
+    assert(click_action(app, ind_arena, drawings, heatmap, canvas, kt_ui::HitAction.PaperSubmitBracket, true, 1));
+    assert(click_action(app, ind_arena, drawings, heatmap, canvas, kt_ui::HitAction.ToggleBottomPanel, true, 2));
+    kt_ui::ws_render_frame(app, ind_arena, drawings, heatmap, canvas, 1440.0, 900.0, 1.0);
+    assert(app.risk_linked_oms && app.stress_results[1].shock_pnl_pct < 0.0);
+    // Close position -> open Journal -> click first trade row (JumpToTradeBar) -> verifies chart jump marker active
+    assert(click_action(app, ind_arena, drawings, heatmap, canvas, kt_ui::HitAction.ToggleBottomPanel, true, 3));
+    assert(click_action(app, ind_arena, drawings, heatmap, canvas, kt_ui::HitAction.PaperClosePos));
+    assert(click_action(app, ind_arena, drawings, heatmap, canvas, kt_ui::HitAction.ToggleBottomPanel, true, 5));
+    assert(click_action(app, ind_arena, drawings, heatmap, canvas, kt_ui::HitAction.JumpToTradeBar));
+    assert(app.jump_entry_ms > 0);
+    kt_ui::ws_render_frame(app, ind_arena, drawings, heatmap, canvas, 1440.0, 900.0, 1.0);
+    assert(click_action(app, ind_arena, drawings, heatmap, canvas, kt_ui::HitAction.ToggleBottomPanel, true, 0));
+
+    write_stdout("ui_headless_tests passed (22/22)\n");
 }

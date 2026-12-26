@@ -46,6 +46,8 @@ enum BottomPanelTab {
     PaperOrders,
     Screener,
     Journal,
+    Options,
+    MacroFa,
 }
 
 enum SettingsTab {
@@ -149,6 +151,8 @@ enum HitAction {
     PaperResetAccount,
     ScreenerPickRow,     // arg0 = row_idx
     ScreenerRefresh,
+    JumpToTradeBar,      // arg0 = 0 (journal) | 1 (backtest), arg1 = trade idx
+    RefreshP4Tab,
 }
 
 struct HitBox {
@@ -311,6 +315,32 @@ root struct WorkspaceApp {
     scan_rows:         kt_screen::ScanResultRow[>..] = [],
     scan_ready:        bool = false,
     journal_path:      u8[..256] = "",
+    // P4 Options GEX, SEC XBRL FA, Yield Curve, Seasonality, Stress Tests & Click-to-Bar Jump (flat fields)
+    bt_trades:         kt_backtest::TradeRecord[>..] = [],
+    jump_entry_ms:     i64 = 0,
+    jump_exit_ms:      i64 = 0,
+    jump_entry_px:     f64 = 0.0,
+    jump_exit_px:      f64 = 0.0,
+    jump_side:         i32 = 0,
+    stress_results:    kt_risk::StressScenarioResult[4] = [kt_risk::StressScenarioResult { .. }; 4],
+    risk_linked_oms:   bool = false,
+    opt_ready:         bool = false,
+    opt_source:        u8[..24] = "",
+    opt_underlying:    u8[..16] = "BTC",
+    opt_spot:          f64 = 0.0,
+    opt_dvol:          f64 = 0.0,
+    opt_atm_iv:        f64 = 0.0,
+    opt_skew_25d:      f64 = 0.0,
+    opt_pc_oi:         f64 = 0.0,
+    opt_max_pain:      f64 = 0.0,
+    opt_zero_flip:     f64 = 0.0,
+    opt_net_gex:       f64 = 0.0,
+    opt_rows:          kt_options::StrikeGexRow[>..] = [],
+    fa_ready:          bool = false,
+    fa_snap:           kt_data::FundamentalSnapshot = kt_data::FundamentalSnapshot { .. },
+    yc_snap:           kt_data::YieldCurveSnapshot = kt_data::YieldCurveSnapshot { .. },
+    season_rep:        kt_analytics::SeasonalityReport = kt_analytics::SeasonalityReport { .. },
+    stat_arb:          kt_analytics::StatArbReport = kt_analytics::StatArbReport { .. },
     edit_ind_slot:     i64 = -1,
     draw_text_buf:     u8[..64] = "",
 
@@ -1030,11 +1060,22 @@ fn ws_compute_p2_strategy_lab(app: WorkspaceApp&, ind_arena: kt_model::Indicator
     for v in an.equity_curve { app.bt_equity_curve.push(v); }
     app.bt_drawdown_curve.clear();
     for v in an.drawdown_curve { app.bt_drawdown_curve.push(v); }
+    app.bt_trades.clear();
+    for t in an.trades { app.bt_trades.push(t); }
 
     var fasts: i64[>..] = [5, 9, 13];
     var slows: i64[>..] = [18, 25, 35];
     var grid = kt_backtest::ParamGrid2D { .. };
-    kt_backtest::run_ema_param_grid_2d(dslice, fasts[..], slows[..], cfg, grid);
+    var wfo = kt_backtest::WalkForwardReport { .. };
+    var used_pine_opt = false;
+    if ran_pine && kt_backtest::run_pine_param_grid_2d(app.script_editor_buf[..], dslice, cfg, grid) {
+        used_pine_opt = true;
+        let _ = kt_backtest::run_pine_walk_forward(app.script_editor_buf[..], dslice, 3, 70, cfg, wfo);
+    }
+    if !used_pine_opt {
+        kt_backtest::run_ema_param_grid_2d(dslice, fasts[..], slows[..], cfg, grid);
+        kt_backtest::run_ema_walk_forward(dslice, 3, 70, fasts[..], slows[..], cfg, wfo);
+    }
     app.pgrid_rows = grid.rows;
     app.pgrid_cols = grid.cols;
     app.pgrid_best_r = grid.best_r;
@@ -1044,8 +1085,6 @@ fn ws_compute_p2_strategy_lab(app: WorkspaceApp&, ind_arena: kt_model::Indicator
     app.pgrid_p2.clear(); for v in grid.p2_vals { app.pgrid_p2.push(v); }
     app.pgrid_sharpe.clear(); for v in grid.sharpe_grid { app.pgrid_sharpe.push(v); }
 
-    var wfo = kt_backtest::WalkForwardReport { .. };
-    kt_backtest::run_ema_walk_forward(dslice, 3, 70, fasts[..], slows[..], cfg, wfo);
     app.wfo_fold_count = wfo.folds.len;
     app.wfo_oos_pnl = wfo.oos_net_pnl_pct;
     app.wfo_eff = wfo.wfe_ratio;
@@ -1093,6 +1132,24 @@ fn ws_compute_p2_risk_lab(app: WorkspaceApp&) {
     app.pr_ann_vol = pr.ann_vol_pct;
     app.pr_corr.clear();
     for v in pr.corr_matrix { app.pr_corr.push(v); }
+
+    // P4 Black-Swan Stress Tests dynamically linked to active Paper OMS exposure when open
+    var eq_u = ws_paper_equity_usd(app);
+    if eq_u <= 0.0 { eq_u = 10000.0; }
+    var c_notional: f64 = 0.0;
+    var e_notional: f64 = 0.0;
+    for p in app.paper_positions {
+        if p.side == 0 || p.qty <= 0.0 { continue; }
+        let nval = abs(p.qty * p.avg_entry);
+        if kt_data::extended_sec_cik(p.symbol[..]).len > 0 { e_notional += nval; }
+        else { c_notional += nval; }
+    }
+    let tot_n = c_notional + e_notional;
+    app.risk_linked_oms = tot_n > 1e-6;
+    let cw = if app.risk_linked_oms { c_notional / tot_n } else { 0.70 };
+    let ew = if app.risk_linked_oms { e_notional / tot_n } else { 0.30 };
+    let lev = if app.risk_linked_oms { clamp(tot_n / eq_u, 0.1, 10.0) } else { 2.0 };
+    kt_risk::run_stress_scenarios(eq_u, cw, ew, lev, pr.var_99_pct, 15.0, app.stress_results);
     app.risk_ready = true;
 }
 
@@ -1256,4 +1313,59 @@ fn ws_compute_p3_screener(app: WorkspaceApp&) {
     }
     kt_screen::sort_scan_rows(app.scan_rows);
     app.scan_ready = true;
+}
+
+// ── P4 Options Volatility Surface/GEX, SEC XBRL Fundamentals, Yield Curve, Seasonality & Trade Jump ──
+
+fn ws_compute_p4_options(app: WorkspaceApp&) {
+    let ac = clamp(app.active_cell as i64, 0, 15);
+    let cell = app.cells[ac];
+    let spot = if cell.disp_len > 0 { app.disp_bars[cell.disp_start + cell.disp_len - 1].close } else { 85000.0 };
+    var surf = kt_options::OptionSurfaceSummary { .. };
+    var src: u8[>..] = [];
+    kt_data::load_option_surface(cell.symbol.ticker[..], spot, 0.56, app.live_mode, app.now_epoch_ms, surf, src);
+    app.opt_source.clear(); app.opt_source.append(src[0..min(src.len, 24)]);
+    app.opt_underlying.clear(); app.opt_underlying.append(surf.underlying[..]);
+    app.opt_spot = surf.spot;
+    app.opt_dvol = surf.dvol;
+    app.opt_atm_iv = surf.atm_iv;
+    app.opt_skew_25d = surf.skew_25d;
+    app.opt_pc_oi = surf.put_call_oi_rat;
+    app.opt_max_pain = surf.max_pain;
+    app.opt_zero_flip = surf.zero_gamma_flip;
+    app.opt_net_gex = surf.total_net_gex;
+    app.opt_rows.clear();
+    for r in surf.rows { app.opt_rows.push(r); }
+    app.opt_ready = true;
+}
+
+fn ws_compute_p4_macro_fa(app: WorkspaceApp&) {
+    let ac = clamp(app.active_cell as i64, 0, 15);
+    let cell = app.cells[ac];
+    let dsl = app.disp_bars[cell.disp_start..(cell.disp_start + cell.disp_len)];
+    let px = if dsl.len > 0 { dsl[dsl.len - 1].close } else { 140.0 };
+    kt_data::load_fundamentals_with_fallback(cell.symbol.ticker[..], px, app.live_mode, app.fa_snap);
+    kt_data::load_treasury_yield_curve(app.live_mode, app.yc_snap);
+    app.season_rep = kt_analytics::compute_seasonality(dsl);
+    var bench: kt_model::OHLCV[>..] = [];
+    let bsym: const u8[:] = if cell.symbol.ticker[..] == "BTCUSDT" { "ETHUSDT" } else { "BTCUSDT" };
+    kt_data::generate_fixture_bars(bsym, cell.timeframe[..], max(60, dsl.len), bench);
+    app.stat_arb = kt_analytics::compute_stat_arb_report(dsl, bench[..]);
+    app.fa_ready = true;
+}
+
+fn ws_jump_to_trade(app: WorkspaceApp&, entry_ms: i64, exit_ms: i64, entry_px: f64, exit_px: f64, side: i32) {
+    let ac = clamp(app.active_cell as i64, 0, 15);
+    let cell = app.cells[ac];
+    if cell.disp_len <= 0 { return; }
+    let dsl = app.disp_bars[cell.disp_start..(cell.disp_start + cell.disp_len)];
+    let log_i = kt_render::time_to_logical(dsl, cell.interval_ms, entry_ms);
+    let bar_i = clamp(floor(log_i + 0.5) as i64, 0, dsl.len - 1);
+    let dw = app.cells[ac].panes.panes[0].bounds.data_w;
+    kt_render::center_viewport_on_bar(app.cells[ac].viewport, dsl.len, dw, bar_i);
+    app.jump_entry_ms = entry_ms;
+    app.jump_exit_ms = exit_ms;
+    app.jump_entry_px = entry_px;
+    app.jump_exit_px = exit_px;
+    app.jump_side = side;
 }

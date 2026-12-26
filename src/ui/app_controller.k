@@ -143,6 +143,13 @@ fn ws_render_frame(
             for ol in app.order_line_hits {
                 let _ = ws_push_hit(app, ol.cancel_x, ol.y - 9.5, ol.cancel_w, 19.0, HitAction.PaperCancelOrder, ol.order_id, 0, 1);
             }
+            if app.jump_entry_ms > 0 {
+                kt_render::paint_trade_jump_markers(
+                    c, tok, app.cells[ci].viewport, main_b, app.cells[ci].panes.panes[0].scale,
+                    disp_sl, app.cells[ci].interval_ms,
+                    app.jump_entry_ms, app.jump_exit_ms, app.jump_entry_px, app.jump_exit_px, app.jump_side,
+                );
+            }
             if app.timeline_marks.len > 0 {
                 kt_render::paint_timeline_marks(c, tok, app.cells[ci].viewport, main_b, disp_sl, app.timeline_marks[..]);
             }
@@ -393,18 +400,24 @@ fn ws_dispatch_hit(
                 PaperOrders => 3,
                 Screener => 4,
                 Journal => 5,
+                Options => 6,
+                MacroFa => 7,
             };
             let target = if hb.arg0 == 1 { BottomPanelTab.StrategyTester }
                          else if hb.arg0 == 2 { BottomPanelTab.RiskPortfolio }
                          else if hb.arg0 == 3 { BottomPanelTab.PaperOrders }
                          else if hb.arg0 == 4 { BottomPanelTab.Screener }
                          else if hb.arg0 == 5 { BottomPanelTab.Journal }
+                         else if hb.arg0 == 6 { BottomPanelTab.Options }
+                         else if hb.arg0 == 7 { BottomPanelTab.MacroFa }
                          else { BottomPanelTab.None };
             app.bottom_panel = if hb.arg0 == 0 || cur_ord == hb.arg0 { BottomPanelTab.None } else { target };
             match app.bottom_panel {
                 StrategyTester => { ws_compute_p2_strategy_lab(app, ind_arena); },
                 RiskPortfolio  => { ws_compute_p2_risk_lab(app); },
                 Screener       => { if !app.scan_ready { ws_compute_p3_screener(app); } },
+                Options        => { ws_compute_p4_options(app); },
+                MacroFa        => { ws_compute_p4_macro_fa(app); },
                 _ => {},
             }
             ws_layout_grid(app, win_w, win_h);
@@ -446,6 +459,24 @@ fn ws_dispatch_hit(
         ScreenerRefresh => {
             ws_compute_p3_screener(app);
             ws_toast(app, "Cross-Market Screener Refreshed");
+        },
+        JumpToTradeBar => {
+            if hb.arg0 == 0 && hb.arg1 >= 0 && hb.arg1 < app.paper_journal.len {
+                let je = app.paper_journal[hb.arg1];
+                ws_jump_to_trade(app, je.entry_time_ms, je.exit_time_ms, je.entry_price, je.exit_price, je.side);
+                ws_toast(app, "Jumped to Journal Trade");
+            } else if hb.arg0 == 1 && hb.arg1 >= 0 && hb.arg1 < app.bt_trades.len {
+                let bt = app.bt_trades[hb.arg1];
+                ws_jump_to_trade(app, bt.entry_time_ms, bt.exit_time_ms, bt.entry_price, bt.exit_price, bt.side);
+                ws_toast(app, "Jumped to Backtest Trade");
+            }
+        },
+        RefreshP4Tab => {
+            match app.bottom_panel {
+                Options => { ws_compute_p4_options(app); ws_toast(app, "Options GEX / IV Surface Refreshed"); },
+                MacroFa => { ws_compute_p4_macro_fa(app); ws_toast(app, "Fundamentals & Seasonality Refreshed"); },
+                _ => {},
+            }
         },
         ToggleSidePanel => {
             let target = if hb.arg0 == 1 { SidePanelTab.ObjectTree }
