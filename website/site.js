@@ -178,7 +178,21 @@
     window.addEventListener("resize", resize);
 
     let t = 0;
+    let heroVisible = true;
+    let rafId = 0;
+    const schedule = () => {
+      if (!rafId && heroVisible && !document.hidden) rafId = requestAnimationFrame(draw);
+    };
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver((entries) => {
+        heroVisible = entries.some((e) => e.isIntersecting);
+        schedule();
+      }, { rootMargin: "120px" }).observe(canvas);
+    }
+    document.addEventListener("visibilitychange", schedule);
     const draw = () => {
+      rafId = 0;
+      if (!heroVisible || document.hidden) return;
       t += 0.008;
       ctx.clearRect(0, 0, w, h);
       const dark = root.dataset.theme === "dark";
@@ -205,9 +219,9 @@
         ctx.lineWidth = layer === 0 ? 1.5 : 1;
         ctx.stroke();
       }
-      requestAnimationFrame(draw);
+      schedule();
     };
-    requestAnimationFrame(draw);
+    schedule();
   }
 
   // ── 5. SHOWCASE TABS & DARK/LIGHT SPLIT SLIDER ──

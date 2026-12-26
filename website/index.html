@@ -33,6 +33,7 @@
       if (effAccent) root.dataset.accent = effAccent;
     })();
   </script>
+  <link rel="preload" as="font" type="font/ttf" href="./assets/fonts/LatinRegular.ttf" crossorigin>
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
@@ -383,9 +384,9 @@
             <!-- Panel 2: Interactive Dark / Light Split Slider (Unretouched Metal Captures) -->
             <div class="shot-panel" data-shot-panel="split" hidden>
               <div class="split-wrap" data-split-compare>
-                <img src="./assets/screenshots/02_default_light.png" alt="KTrade Light Mode Native Metal GPU Capture" loading="lazy">
+                <picture><source srcset="./assets/screenshots/02_default_light.webp" type="image/webp"><img src="./assets/screenshots/02_default_light.png" alt="KTrade Light Mode Native Metal GPU Capture" loading="lazy" decoding="async"></picture>
                 <div class="split-top" data-split-top>
-                  <img src="./assets/screenshots/01_default_dark.png" alt="KTrade Dark Mode Native Metal GPU Capture" loading="lazy">
+                  <picture><source srcset="./assets/screenshots/01_default_dark.webp" type="image/webp"><img src="./assets/screenshots/01_default_dark.png" alt="KTrade Dark Mode Native Metal GPU Capture" loading="lazy" decoding="async"></picture>
                 </div>
                 <span class="split-tag split-tag--l">DARK · #151619</span>
                 <span class="split-tag split-tag--r">LIGHT · #FFFFFF</span>
@@ -405,7 +406,7 @@
             <!-- Panel 3: 2x2 Workspace -->
             <div class="shot-panel" data-shot-panel="grid" hidden>
               <div class="shot-media">
-                <img src="./assets/screenshots/06_workspace_2x2.png" alt="KTrade 2x2 Multi-Chart Workspace Capture" loading="lazy">
+                <picture><source srcset="./assets/screenshots/06_workspace_2x2.webp" type="image/webp"><img src="./assets/screenshots/06_workspace_2x2.png" alt="KTrade 2x2 Multi-Chart Workspace Capture" loading="lazy" decoding="async"></picture>
               </div>
               <div class="shot-caption">
                 <div>
@@ -419,7 +420,7 @@
             <!-- Panel 4: Indicators & VPVR -->
             <div class="shot-panel" data-shot-panel="vpvr" hidden>
               <div class="shot-media">
-                <img src="./assets/screenshots/04_indicators_vpvr.png" alt="KTrade Indicators and VPVR Capture" loading="lazy">
+                <picture><source srcset="./assets/screenshots/04_indicators_vpvr.webp" type="image/webp"><img src="./assets/screenshots/04_indicators_vpvr.png" alt="KTrade Indicators and VPVR Capture" loading="lazy" decoding="async"></picture>
               </div>
               <div class="shot-caption">
                 <div>
@@ -433,7 +434,7 @@
             <!-- Panel 5: Drawings -->
             <div class="shot-panel" data-shot-panel="draw" hidden>
               <div class="shot-media">
-                <img src="./assets/screenshots/05_drawings_showcase.png" alt="KTrade Drawings & Price Action Capture" loading="lazy">
+                <picture><source srcset="./assets/screenshots/05_drawings_showcase.webp" type="image/webp"><img src="./assets/screenshots/05_drawings_showcase.png" alt="KTrade Drawings & Price Action Capture" loading="lazy" decoding="async"></picture>
               </div>
               <div class="shot-caption">
                 <div>
@@ -447,7 +448,7 @@
             <!-- Panel 6: Heatmap -->
             <div class="shot-panel" data-shot-panel="heat" hidden>
               <div class="shot-media">
-                <img src="./assets/screenshots/08_heatmap_overlay.png" alt="KTrade Liquidity Heatmap Capture" loading="lazy">
+                <picture><source srcset="./assets/screenshots/08_heatmap_overlay.webp" type="image/webp"><img src="./assets/screenshots/08_heatmap_overlay.png" alt="KTrade Liquidity Heatmap Capture" loading="lazy" decoding="async"></picture>
               </div>
               <div class="shot-caption">
                 <div>
@@ -461,7 +462,7 @@
             <!-- Panel 7: 8-Language Chinese UI -->
             <div class="shot-panel" data-shot-panel="zh" hidden>
               <div class="shot-media">
-                <img src="./assets/screenshots/zh_lang_menu.png" alt="KTrade Simplified Chinese UI & Language Menu Capture" loading="lazy">
+                <picture><source srcset="./assets/screenshots/zh_lang_menu.webp" type="image/webp"><img src="./assets/screenshots/zh_lang_menu.png" alt="KTrade Simplified Chinese UI & Language Menu Capture" loading="lazy" decoding="async"></picture>
               </div>
               <div class="shot-caption">
                 <div>
@@ -827,8 +828,8 @@
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 12.5V3.5M4 7.5 8 3.5l4 4"/></svg>
   </button>
 
-  <script src="./catalog-data.js"></script>
-  <script src="./chart-engine.js"></script>
-  <script src="./site.js"></script>
+  <script src="./catalog-data.js" defer></script>
+  <script src="./chart-engine.js" defer></script>
+  <script src="./site.js" defer></script>
 </body>
 </html>

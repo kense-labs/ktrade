@@ -1984,3 +1984,8 @@ html[data-theme="dark"] .k-footer-card { background: #0d0e11; border-color: rgb(
   .topbar[data-kense-topbar] .company-nav-trigger,
   .topbar[data-kense-topbar] .company-nav > .company-nav-link { padding: 0 8px; font-size: 0.78rem; }
 }
+/* Off-screen rendering perf */
+#features, #catalog, #architecture, #quickstart, .k-company-footer {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 600px;
+}
