@@ -10,23 +10,9 @@ import time;
 import gfx;
 import kgpui;
 import kgpui.desktop;
-import src.core.theme.palette;
-import src.core.theme.tokens;
-import src.core.i18n.i18n;
-import src.core.model.ohlcv;
-import src.core.format.format;
-import src.core.indicators.catalog;
-import src.core.scripting.engine;
-import src.core.drawings.drawings;
-import src.core.replay.replay;
-import src.core.heatmap.heatmap;
-import src.data.fixture_provider;
-import src.renderer.coord_system;
-import src.renderer.scene_graph;
-import src.renderer.gpu_backend;
-import src.renderer.chart_painter;
-import src.renderer.drawing_painter;
-import .icons;
+import ktrade_core;
+import ktrade_data;
+import ktrade_render;
 import .workspace_state;
 import .chrome_bars;
 import .overlays;
@@ -120,7 +106,9 @@ fn ws_render_frame(
         if heatmap.enabled && cell_idx == app.active_cell && disp_sl.len > 0 {
             let i0, i1 = kt_render::visible_bar_range(app.cells[ci].viewport, disp_sl.len, main_b.data_w);
             let sc0 = app.cells[ci].panes.panes[0].scale;
-            kt_heatmap::rebuild_heatmap_texture(heatmap, disp_sl, i0, i1, sc0.min_v, sc0.max_v);
+            if !heatmap.is_live_l2 {
+                kt_heatmap::rebuild_heatmap_texture(heatmap, disp_sl, i0, i1, sc0.min_v, sc0.max_v);
+            }
             let half_s = kt_render::px_per_bar(app.cells[ci].viewport) * 0.5;
             hm_x0 = max(main_b.x, kt_render::logical_to_x(app.cells[ci].viewport, disp_sl.len, main_b.x, main_b.data_w, i0) - half_s);
             hm_x1 = min(main_b.x + main_b.data_w, kt_render::logical_to_x(app.cells[ci].viewport, disp_sl.len, main_b.x, main_b.data_w, i1) + half_s);
@@ -145,6 +133,12 @@ fn ws_render_frame(
                 app.cells[ci].viewport, main_b, app.cells[ci].panes.panes[0].scale,
                 0, app.cells[ci].symbol.decimals
             );
+            if app.timeline_marks.len > 0 {
+                kt_render::paint_timeline_marks(c, tok, app.cells[ci].viewport, main_b, disp_sl, app.timeline_marks[..]);
+            }
+            if app.has_deriv || (heatmap.enabled && app.live_mode) {
+                kt_render::paint_microstructure_strip(c, tok, main_b, app.deriv_snap, app.has_deriv, heatmap.enabled, heatmap.is_live_l2);
+            }
         }
 
         paint_cell_statusline_and_legends(c, app, ind_arena, cell_idx);
@@ -241,7 +235,7 @@ fn ws_render_frame(
         let left_w: f32 = if app.toolbar_collapsed { 14.0 } else { kt_theme::DRAWING_TOOLBAR_W };
         let dock_w: f32 = match app.side_panel { None => 0.0, _ => app.side_panel_w };
         let grid_w = win_w - left_w - kt_theme::SIDEBAR_W - dock_w;
-        let grid_h = win_h - kt_theme::TOPBAR_H - kt_theme::BOTTOMBAR_H;
+        let grid_h = win_h - kt_theme::TOPBAR_H - kt_theme::BOTTOMBAR_H - ws_bottom_dock_h(app, win_h);
         for c_idx in 1..cols {
             let x = app.cells[c_idx].rect_x - 2.0;
             let active_c = (app.drag_mode == 5 && app.drag_sep_idx == ((c_idx - 1) as i32)) || app.hover_grid_col_sep == ((c_idx - 1) as i32);
@@ -269,6 +263,7 @@ fn ws_render_frame(
     paint_drawing_toolbar(c, app, drawings, win_h);
     paint_bottombar(c, app, win_w, win_h);
     paint_sidebar_and_dock(c, app, ind_arena, drawings, win_w, win_h);
+    paint_bottom_dock(c, app, win_w, win_h);
     paint_floating_bars(c, app, drawings, win_w, win_h);
 
     // ── 3. Popovers, Modals, Flyouts, Context Menu & Toasts ──
@@ -319,16 +314,7 @@ fn ws_dispatch_hit(
             app.overlay = if was { OverlayKind.None } else { OverlayKind.PriceStyleMenu };
         },
         SelectPriceStyle => {
-            let st = if hb.arg0 == 0 { kt_model::PriceStyle.Candles }
-                     else if hb.arg0 == 1 { kt_model::PriceStyle.HollowCandles }
-                     else if hb.arg0 == 2 { kt_model::PriceStyle.Bars }
-                     else if hb.arg0 == 3 { kt_model::PriceStyle.Line }
-                     else if hb.arg0 == 4 { kt_model::PriceStyle.LineMarkers }
-                     else if hb.arg0 == 5 { kt_model::PriceStyle.StepLine }
-                     else if hb.arg0 == 6 { kt_model::PriceStyle.Area }
-                     else if hb.arg0 == 7 { kt_model::PriceStyle.Baseline }
-                     else if hb.arg0 == 8 { kt_model::PriceStyle.Columns }
-                     else { kt_model::PriceStyle.HeikinAshi };
+            let st = kt_model::price_style_from_ord(hb.arg0 as i32);
             app.cells[ac].price_style = st;
             ws_recompute_cell_indicators(app, ind_arena, ac);
             app.overlay = OverlayKind.None;
@@ -380,6 +366,31 @@ fn ws_dispatch_hit(
         ToggleHeatmap => {
             heatmap.enabled = !heatmap.enabled;
             ws_toast(app, if heatmap.enabled { "Liquidity Heatmap On" } else { "Liquidity Heatmap Off" });
+        },
+        ToggleDom => {
+            app.show_dom = !app.show_dom;
+            ws_toast(app, if app.show_dom { "DOM Order Book On" } else { "DOM Order Book Off" });
+        },
+        ToggleFootprint => {
+            app.show_footprint = !app.show_footprint;
+            ws_toast(app, if app.show_footprint { "Footprint Clusters On" } else { "Footprint Clusters Off" });
+        },
+        ToggleBottomPanel => {
+            let cur_ord: i64 = match app.bottom_panel { None => 0, StrategyTester => 1, RiskPortfolio => 2 };
+            let target = if hb.arg0 == 1 { BottomPanelTab.StrategyTester }
+                         else if hb.arg0 == 2 { BottomPanelTab.RiskPortfolio }
+                         else { BottomPanelTab.None };
+            app.bottom_panel = if hb.arg0 == 0 || cur_ord == hb.arg0 { BottomPanelTab.None } else { target };
+            match app.bottom_panel {
+                StrategyTester => { ws_compute_p2_strategy_lab(app, ind_arena); },
+                RiskPortfolio  => { ws_compute_p2_risk_lab(app); },
+                None => {},
+            }
+            ws_layout_grid(app, win_w, win_h);
+        },
+        RunInstitutionalBacktest => {
+            ws_compute_p2_strategy_lab(app, ind_arena);
+            ws_toast(app, "Institutional Backtest + WFO + MC Updated");
         },
         ToggleSidePanel => {
             let target = if hb.arg0 == 1 { SidePanelTab.ObjectTree }
@@ -573,7 +584,11 @@ fn ws_dispatch_hit(
                 app.last_backtest = rep;
                 app.cell_inds.push(CellIndicatorSlot { cell_idx: ac, inst: inst });
                 ws_recompute_cell_indicators(app, ind_arena, ac);
-                if !rep.is_strategy { app.overlay = OverlayKind.None; }
+                if rep.is_strategy {
+                    ws_compute_p2_strategy_lab(app, ind_arena);
+                } else {
+                    app.overlay = OverlayKind.None;
+                }
                 ws_toast(app, if rep.is_strategy { "Strategy Backtest Ready" } else { "Pine Script Added" });
             } else {
                 app.script_err_msg.clear();
@@ -1376,7 +1391,7 @@ fn ws_on_text_input(app: WorkspaceApp&, cp: u32) {
         return;
     }
     if is_ind && app.ind_cat_idx == 9 {
-        if app.script_editor_buf.len < 510 {
+        if app.script_editor_buf.len < 4090 {
             app.script_editor_buf.push(ch);
         }
         return;
@@ -1419,7 +1434,7 @@ fn ws_on_key_down(
     if is_ind && app.ind_cat_idx == 9 {
         if key == "Backspace" && app.script_editor_buf.len > 0 {
             app.script_editor_buf.resize(app.script_editor_buf.len - 1);
-        } else if (key == "Return" || key == "Enter") && app.script_editor_buf.len < 510 {
+        } else if (key == "Return" || key == "Enter") && app.script_editor_buf.len < 4090 {
             app.script_editor_buf.push('\n');
         }
         return;

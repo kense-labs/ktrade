@@ -37,7 +37,7 @@ def capture(width, height, light, scene, symbol=None):
     log = run(args)
     require("ktrade smoke ok" in log, f"{name}: frame did not complete")
     if symbol:
-        require(re.search(r"live BTCUSDT BINANCE LIVE [1-9]\d+ bars", log), f"Bad live source: {log}")
+        require(re.search(rf"live {re.escape(symbol)} (BINANCE|YAHOO|HYPERLIQUID|COINBASE|FRED|ECB FX) LIVE [1-9]\d+ bars", log), f"Bad live source: {log}")
         print(log.strip())
     with Image.open(png) as im:
         require(im.format == "PNG" and im.size == (width, height), f"{name}: unexpected image geometry")
@@ -69,6 +69,7 @@ def main():
             require(len(set(scenes)) == 3, f"Preset ignored at {width}x{height}, light={light}")
             count += 3
     capture(1440, 900, False, "default_dark", "BTCUSDT")
+    capture(1440, 900, False, "default_dark", "NVDA")
     failed = OUT / "should-not-exist.png"
     failed.unlink(missing_ok=True)
     invalid = [
@@ -79,9 +80,9 @@ def main():
     ]
     for args in invalid:
         run(["--smoke", *args], 2)
-    run(["--live", "NVDA", "--screenshot", "default_dark", str(failed)], 1)
+    run(["--live", "NONEXISTENT999USDT", "--screenshot", "default_dark", str(failed)], 1)
     require(not failed.exists(), "Failed capture published a PNG")
-    print(f"[PASS] {count} themed native captures, 1 live capture, {len(invalid) + 1} rejected commands")
+    print(f"[PASS] {count} themed native captures, 2 live captures (BTCUSDT+NVDA), {len(invalid) + 1} rejected commands")
 
 
 if __name__ == "__main__":

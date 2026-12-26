@@ -8,30 +8,9 @@ import gfx;
 import ui;
 import kgpui;
 import kgpui.desktop;
-import src.core.theme.palette;
-import src.core.theme.tokens;
-import src.core.i18n.i18n;
-import src.core.model.ohlcv;
-import src.core.format.format;
-import src.core.price_styles.transform;
-import src.core.indicators.vpvr;
-import src.core.indicators.math_ops;
-import src.core.indicators.catalog;
-import src.core.scripting.engine;
-import src.core.drawings.drawings;
-import src.core.replay.replay;
-import src.core.heatmap.heatmap;
-import src.core.storage.persistence;
-import src.data.ws_stream;
-import src.data.bar_store;
-import src.data.fixture_provider;
-import src.data.live_providers;
-import src.renderer.coord_system;
-import src.renderer.scene_graph;
-import src.renderer.gpu_backend;
-import src.renderer.chart_painter;
-import src.renderer.drawing_painter;
-import src.ui.icons;
+import ktrade_core;
+import ktrade_data;
+import ktrade_render;
 import src.ui.workspace_state;
 import src.ui.chrome_bars;
 import src.ui.overlays;
@@ -304,6 +283,12 @@ fn run_interactive_desktop(live: bool, light: bool, start_sym: const u8[:], star
     var drawings = kt_draw::DrawingStore { .. };
     var heatmap = kt_heatmap::HeatmapSurface { .. };
     var ws_stream = kt_data::WsKlineStream { .. };
+    var of_stream = kt_data::WsOrderflowStream { .. };
+    var live_ob = kt_orderflow::OrderBookL2 { .. };
+    var depth_ring = kt_heatmap::DepthHistoryRing { .. };
+    var live_trades: kt_model::AggTrade[>..] = [];
+    var fp_store = kt_orderflow::FootprintStore { .. };
+    var of_sym: u8[..32] = "";
     app.locale = start_loc;
     kt_ui::ws_init(app, ind_arena, live);
     // Enable atomic local workspace persistence (`~/.config/ktrade/workspace.json` or `--config`)
@@ -329,6 +314,7 @@ fn run_interactive_desktop(live: bool, light: bool, start_sym: const u8[:], star
     }
     defer {
         kt_data::ws_stream_close(ws_stream);
+        kt_data::ws_orderflow_close(of_stream);
         let _ = kt_ui::ws_save_workspace(app, drawings);
     }
     var canvas = kt_gpu::KtCanvas { .. };
@@ -371,11 +357,90 @@ fn run_interactive_desktop(live: bool, light: bool, start_sym: const u8[:], star
         }
 
         let _ = kt_ui::ws_pump_live_stream(app, ind_arena, ws_stream);
+        if live && (heatmap.enabled || app.show_dom) {
+            let ac = clamp(app.active_cell as i64, 0, 15);
+            let sym = app.cells[ac].symbol.ticker[..];
+            if of_sym[..] != sym {
+                kt_data::ws_orderflow_close(of_stream);
+                kt_orderflow::ob_clear(live_ob);
+                kt_heatmap::depth_ring_clear(depth_ring);
+                live_trades.clear();
+                var ob_src: u8[>..] = [];
+                var ob_err: u8[>..] = [];
+                if kt_data::fetch_live_orderbook(sym, live_ob, ob_src, ob_err) {
+                    kt_heatmap::depth_ring_record(depth_ring, live_ob);
+                    let _ = kt_data::ws_orderflow_connect(of_stream, sym);
+                }
+                of_sym.clear();
+                of_sym.append(sym[0..min(sym.len, 32)]);
+            }
+            if of_stream.connected {
+                let of_rc = kt_data::ws_orderflow_poll(of_stream, live_ob, live_trades);
+                if of_rc == 1 {
+                    kt_heatmap::depth_ring_record(depth_ring, live_ob);
+                } else if of_rc < 0 {
+                    // Fail closed on sequence gap: resync clean L2 snapshot
+                    var ob_src: u8[>..] = [];
+                    var ob_err: u8[>..] = [];
+                    if kt_data::fetch_live_orderbook(sym, live_ob, ob_src, ob_err) {
+                        kt_heatmap::depth_ring_record(depth_ring, live_ob);
+                    }
+                }
+            }
+            if heatmap.enabled && depth_ring.count > 0 {
+                let c_meta = app.cells[ac];
+                let dsl = app.disp_bars[c_meta.disp_start..(c_meta.disp_start + c_meta.disp_len)];
+                let main_b = c_meta.panes.panes[0].bounds;
+                if dsl.len > 0 {
+                    let i0, i1 = kt_render::visible_bar_range(c_meta.viewport, dsl.len, main_b.data_w);
+                    let sc0 = c_meta.panes.panes[0].scale;
+                    kt_heatmap::rebuild_heatmap_from_l2(heatmap, depth_ring, dsl, i0, i1, sc0.min_v, sc0.max_v);
+                }
+            }
+        }
         let _ = kt_ui::ws_step_frame(app, ind_arena, dt_sec);
         if app.persist_dirty && app.drag_mode == 0 {
             let _ = kt_ui::ws_save_workspace(app, drawings);
         }
         kt_ui::ws_render_frame(app, ind_arena, drawings, heatmap, canvas, lw, lh, pd);
+        let ac_ov = clamp(app.active_cell as i64, 0, 15);
+        if app.show_dom {
+            if !live_ob.synced && !app.live_mode && app.cells[ac_ov].disp_len > 0 {
+                let ref_b = app.disp_bars[app.cells[ac_ov].disp_start + app.cells[ac_ov].disp_len - 1];
+                let step_p = max(0.01, ref_b.close * 0.0005);
+                var sbids: kt_orderflow::OrderBookLevel[>..] = [];
+                var sasks: kt_orderflow::OrderBookLevel[>..] = [];
+                for lv in 1..12 {
+                    sbids.push(kt_orderflow::OrderBookLevel { price: ref_b.close - step_p * lv, qty: 8.0 + ((lv * 7) % 19), orders: lv as i32 });
+                    sasks.push(kt_orderflow::OrderBookLevel { price: ref_b.close + step_p * lv, qty: 7.0 + ((lv * 11) % 21), orders: lv as i32 });
+                }
+                let _ = kt_orderflow::ob_apply_snapshot(live_ob, app.cells[ac_ov].symbol.ticker[..], 1, ref_b.time, sbids[..], sasks[..]);
+            }
+            if live_ob.synced {
+                kt_render::paint_dom_ladder(canvas, app.tokens, app.cells[ac_ov].panes.panes[0].bounds, app.cells[ac_ov].panes.panes[0].scale, live_ob);
+            }
+        }
+        if app.show_footprint && app.cells[ac_ov].disp_len > 0 {
+            let c_m = app.cells[ac_ov];
+            let dsl = app.disp_bars[c_m.disp_start..(c_m.disp_start + c_m.disp_len)];
+            let main_b = c_m.panes.panes[0].bounds;
+            let i0, i1 = kt_render::visible_bar_range(c_m.viewport, dsl.len, main_b.data_w);
+            if fp_store.bars.len == 0 {
+                var ftrades: kt_model::AggTrade[>..] = [];
+                let f_start = max(0, dsl.len - 40);
+                for bi in f_start..dsl.len {
+                    let b = dsl[bi];
+                    let buy_q = if b.taker_buy_vol > 0.0 { b.taker_buy_vol } else { b.volume * 0.52 };
+                    let sell_q = max(0.0, b.volume - buy_q);
+                    ftrades.push(kt_model::AggTrade { time_ms: b.time + 1000, price: b.low + (b.high - b.low) * 0.25, qty: sell_q * 0.5, is_buyer_maker: true, trade_id: bi * 4 + 1 });
+                    ftrades.push(kt_model::AggTrade { time_ms: b.time + 2000, price: b.low + (b.high - b.low) * 0.50, qty: sell_q * 0.5, is_buyer_maker: true, trade_id: bi * 4 + 2 });
+                    ftrades.push(kt_model::AggTrade { time_ms: b.time + 3000, price: b.low + (b.high - b.low) * 0.50, qty: buy_q * 0.5, is_buyer_maker: false, trade_id: bi * 4 + 3 });
+                    ftrades.push(kt_model::AggTrade { time_ms: b.time + 4000, price: b.low + (b.high - b.low) * 0.75, qty: buy_q * 0.5, is_buyer_maker: false, trade_id: bi * 4 + 4 });
+                }
+                kt_orderflow::build_footprints_from_trades(dsl, max(60000, c_m.interval_ms), ftrades[..], 0.0, 2.5, fp_store);
+            }
+            kt_render::paint_footprint_cells(canvas, app.tokens, c_m.viewport, main_b, c_m.panes.panes[0].scale, dsl.len, fp_store, i0, i1);
+        }
         kt_gpu::gpu_render(gpu, canvas);
 
         if app.screenshot_req {

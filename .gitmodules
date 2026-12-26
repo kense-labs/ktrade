@@ -1,0 +1,16 @@
+[submodule "packages/ktrade-core"]
+	path = packages/ktrade-core
+	url = https://github.com/kense-labs/ktrade-core.git
+	branch = main
+[submodule "packages/ktrade-data"]
+	path = packages/ktrade-data
+	url = https://github.com/kense-labs/ktrade-data.git
+	branch = main
+[submodule "packages/ktrade-render"]
+	path = packages/ktrade-render
+	url = https://github.com/kense-labs/ktrade-render.git
+	branch = main
+[submodule "packages/ktrade-plugin-service"]
+	path = packages/ktrade-plugin-service
+	url = https://github.com/kense-labs/ktrade-plugin-service.git
+	branch = main

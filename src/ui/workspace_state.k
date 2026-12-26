@@ -7,24 +7,9 @@ namespace kt_ui;
 import std;
 import os;
 import math;
-import src.core.theme.palette;
-import src.core.theme.tokens;
-import src.core.i18n.i18n;
-import src.core.model.ohlcv;
-import src.core.price_styles.transform;
-import src.core.indicators.catalog;
-import src.core.scripting.engine;
-import src.core.drawings.drawings;
-import src.core.replay.replay;
-import src.core.heatmap.heatmap;
-import src.core.storage.persistence;
-import src.data.bar_store;
-import src.data.fixture_provider;
-import src.data.live_providers;
-import src.data.ws_stream;
-import src.renderer.coord_system;
-import src.renderer.scene_graph;
-import src.renderer.chart_painter;
+import ktrade_core;
+import ktrade_data;
+import ktrade_render;
 
 const MAX_CELLS: i64 = 16;
 
@@ -52,6 +37,12 @@ enum SidePanelTab {
     DataWindow,
     Watchlist,
     Alerts,
+}
+
+enum BottomPanelTab {
+    None,
+    StrategyTester,
+    RiskPortfolio,
 }
 
 enum SettingsTab {
@@ -145,6 +136,10 @@ enum HitAction {
     DrawingEditText,     // open inline text editor for selected drawing
     DrawingTextCommit,   // commit draw_text_buf onto selected drawing
     SelectCustomTf,      // arg0 = custom timeframe index (0..4)
+    ToggleDom,
+    ToggleFootprint,
+    ToggleBottomPanel,   // arg0 = BottomPanelTab ordinal (0..2)
+    RunInstitutionalBacktest,
 }
 
 struct HitBox {
@@ -252,9 +247,44 @@ root struct WorkspaceApp {
     ind_scroll:        i64 = 0,
     flyout_scroll:     i64 = 0,
     side_scroll:       i64 = 0,
-    script_editor_buf: u8[..512] = "indicator(\"Custom EMA\", overlay=true)\nplot(ta.ema(close, 20), title=\"EMA 20\", color=#ff9800, linewidth=2)",
+    script_editor_buf: u8[..4096] = "indicator(\"Custom EMA\", overlay=true)\nplot(ta.ema(close, 20), title=\"EMA 20\", color=#ff9800, linewidth=2)",
     script_err_msg:    u8[..128] = "",
     last_backtest:     kt_script::BacktestReport = kt_script::BacktestReport { .. },
+    bottom_panel:      BottomPanelTab = BottomPanelTab.None,
+    bottom_panel_h:    f32 = 224.0,
+    bt_ready:          bool = false,
+    bt_total_trades:   i64 = 0,
+    bt_win_rate_pct:   f64 = 0.0,
+    bt_net_pnl_pct:    f64 = 0.0,
+    bt_max_dd_pct:     f64 = 0.0,
+    bt_pf:             f64 = 0.0,
+    bt_final_equity:   f64 = 10000.0,
+    bt_sharpe:         f64 = 0.0,
+    bt_sortino:        f64 = 0.0,
+    bt_sqn:            f64 = 0.0,
+    bt_total_fees:     f64 = 0.0,
+    bt_equity_curve:   f64[>..] = [],
+    bt_drawdown_curve: f64[>..] = [],
+    pgrid_rows:        i64 = 0,
+    pgrid_cols:        i64 = 0,
+    pgrid_best_r:      i64 = 0,
+    pgrid_best_c:      i64 = 0,
+    pgrid_plateau:     f64 = 0.0,
+    pgrid_p1:          i64[>..] = [],
+    pgrid_p2:          i64[>..] = [],
+    pgrid_sharpe:      f64[>..] = [],
+    wfo_fold_count:    i64 = 0,
+    wfo_oos_pnl:       f64 = 0.0,
+    wfo_eff:           f64 = 0.0,
+    mc_report:         kt_backtest::MonteCarloReport = kt_backtest::MonteCarloReport { .. },
+    risk_ready:        bool = false,
+    risk_plan:         kt_risk::PositionSizePlan = kt_risk::PositionSizePlan { .. },
+    pr_asset_count:    i64 = 0,
+    pr_var95:          f64 = 0.0,
+    pr_cvar95:         f64 = 0.0,
+    pr_var99:          f64 = 0.0,
+    pr_ann_vol:        f64 = 0.0,
+    pr_corr:           f64[>..] = [],
     edit_ind_slot:     i64 = -1,
     draw_text_buf:     u8[..64] = "",
 
@@ -269,9 +299,14 @@ root struct WorkspaceApp {
     draw_catalog:      kt_draw::DrawingToolSpec[>..] = [],
     fav_drawings:      bool[96] = [false; 96],
 
-    // Watchlist, Alerts & Toast
+    // Watchlist, Alerts, Microstructure & Toast
     watchlist:         kt_model::SymbolInfo[>..] = [],
     alerts:            kt_model::PriceAlert[>..] = [],
+    timeline_marks:    kt_model::TimelineMark[>..] = [],
+    deriv_snap:        kt_model::DerivativePoint = kt_model::DerivativePoint { .. },
+    has_deriv:         bool = false,
+    show_dom:          bool = false,
+    show_footprint:    bool = false,
     next_alert_id:     i64 = 1,
     toast_text:        u8[..128] = "",
     toast_ttl:         f32 = 0.0,
@@ -445,6 +480,20 @@ fn ws_load_cell_data(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena&, c
     }
 
     ws_recompute_cell_indicators(app, ind_arena, cell_idx);
+    if cell_idx == app.active_cell {
+        app.timeline_marks.clear();
+        app.has_deriv = false;
+        if app.live_mode {
+            var m_err: u8[>..] = [];
+            if kt_data::ticker_to_sec_cik(ticker).len > 0 {
+                let _ = kt_data::fetch_sec_edgar_filings(ticker, 16, app.timeline_marks, m_err);
+            } else if info.category[..] == "Futures" || ends_with(ticker, ".P") || ends_with(ticker, "-PERP") {
+                var dhist: kt_model::DerivativePoint[>..] = [];
+                var dsrc: u8[>..] = [];
+                app.has_deriv = kt_data::fetch_derivatives_snapshot(ticker, app.deriv_snap, dhist, dsrc, m_err);
+            }
+        }
+    }
     let data_w = max(200.0, app.cells[cell_idx].panes.panes[0].bounds.data_w);
     kt_render::fit_bars(app.cells[cell_idx].viewport, app.cells[cell_idx].disp_len, data_w, 115, 8.0);
     app.cells[cell_idx].panes.panes[0].scale.manual = false;
@@ -549,14 +598,22 @@ fn ws_hit_test_grid_splitters(app: const WorkspaceApp&, mx: f32, my: f32, win_w:
     return hit_col, hit_row;
 }
 
+fn ws_bottom_dock_h(app: const WorkspaceApp&, win_h: f32) -> f32 {
+    match app.bottom_panel {
+        None => 0.0,
+        _ => min(app.bottom_panel_h, max(120.0, (win_h - kt_theme::TOPBAR_H - kt_theme::BOTTOMBAR_H) * 0.44)),
+    }
+}
+
 // Compute pixel rectangles of all active cells inside the workspace plot area
 fn ws_layout_grid(app: WorkspaceApp&, win_w: f32, win_h: f32) {
     let left_w: f32 = if app.toolbar_collapsed { 14.0 } else { kt_theme::DRAWING_TOOLBAR_W };
     let right_dock: f32 = match app.side_panel { None => 0.0, _ => app.side_panel_w };
+    let bottom_dock = ws_bottom_dock_h(app, win_h);
     let grid_x = left_w;
     let grid_y = kt_theme::TOPBAR_H;
     let grid_w = max(160.0, win_w - left_w - kt_theme::SIDEBAR_W - right_dock);
-    let grid_h = max(120.0, win_h - kt_theme::TOPBAR_H - kt_theme::BOTTOMBAR_H);
+    let grid_h = max(120.0, win_h - kt_theme::TOPBAR_H - kt_theme::BOTTOMBAR_H - bottom_dock);
 
     let rows = clamp(app.grid_rows, 1, 4);
     let cols = clamp(app.grid_cols, 1, 4);
@@ -751,7 +808,7 @@ fn ws_prepend_older_bars(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena
             let hi = max(o_px, c_px) * (1.0 + r2);
             let lo = max(0.005, min(o_px, c_px) * (1.0 - r3));
             let vol = 400.0 + kt_data::next_rand(rng) * 1800.0;
-            rev.push(kt_model::OHLCV { time: t_ms, open: o_px, high: hi, low: lo, close: c_px, volume: vol });
+            rev.push(kt_model::OHLCV { time: t_ms, open: o_px, high: hi, low: lo, close: c_px, volume: vol, .. });
             px = o_px;
         }
         for k in 0..rev.len { older.push(rev[rev.len - 1 - k]); }
@@ -808,10 +865,7 @@ fn ws_capture_persisted(app: const WorkspaceApp&, st: kt_store::PersistedState&)
     let ac = clamp(app.active_cell as i64, 0, 15);
     st.active_symbol.clear(); st.active_symbol.append(app.cells[ac].symbol.ticker[..]);
     st.active_timeframe.clear(); st.active_timeframe.append(app.cells[ac].timeframe[..]);
-    st.price_style_ord = match app.cells[ac].price_style {
-        Candles => 0, HollowCandles => 1, Bars => 2, Line => 3, LineMarkers => 4,
-        StepLine => 5, Area => 6, Baseline => 7, Columns => 8, HeikinAshi => 9,
-    };
+    st.price_style_ord = kt_model::price_style_ord(app.cells[ac].price_style);
     st.tz_idx = app.tz_idx;
     st.session_ord = match app.session { Regular => 0, Extended => 1, All => 2 };
     st.show_volume = app.cells[ac].show_volume;
@@ -843,16 +897,7 @@ fn ws_apply_persisted(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena&, 
     if st.active_symbol.len > 0 && st.active_timeframe.len > 0 {
         ws_load_cell_data(app, ind_arena, 0, st.active_symbol[..], st.active_timeframe[..], 260);
     }
-    app.cells[0].price_style = if st.price_style_ord == 1 { kt_model::PriceStyle.HollowCandles }
-                               else if st.price_style_ord == 2 { kt_model::PriceStyle.Bars }
-                               else if st.price_style_ord == 3 { kt_model::PriceStyle.Line }
-                               else if st.price_style_ord == 4 { kt_model::PriceStyle.LineMarkers }
-                               else if st.price_style_ord == 5 { kt_model::PriceStyle.StepLine }
-                               else if st.price_style_ord == 6 { kt_model::PriceStyle.Area }
-                               else if st.price_style_ord == 7 { kt_model::PriceStyle.Baseline }
-                               else if st.price_style_ord == 8 { kt_model::PriceStyle.Columns }
-                               else if st.price_style_ord == 9 { kt_model::PriceStyle.HeikinAshi }
-                               else { kt_model::PriceStyle.Candles };
+    app.cells[0].price_style = kt_model::price_style_from_ord(st.price_style_ord);
     app.cells[0].show_volume = st.show_volume;
     app.cells[0].show_vpvr = st.show_vpvr;
     app.cells[0].show_grid_v = st.show_grid_v;
@@ -893,4 +938,120 @@ fn ws_load_workspace(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena&, d
     ws_apply_persisted(app, ind_arena, st);
     app.persist_dirty = false;
     true
+}
+
+// On-demand P2 Institutional Strategy Tester (Pine v2 friction backtest + 2D param plateau + WFO + Monte Carlo)
+fn ws_compute_p2_strategy_lab(app: WorkspaceApp&, ind_arena: kt_model::IndicatorArena&) {
+    let ac = clamp(app.active_cell as i64, 0, 15);
+    let cell = app.cells[ac];
+    if cell.disp_len < 10 { return; }
+    let dslice = app.disp_bars[cell.disp_start..(cell.disp_start + cell.disp_len)];
+    let cfg = kt_backtest::BacktestConfig {
+        initial_capital: 10000.0,
+        taker_fee_bps: 5.0,
+        maker_fee_bps: 2.0,
+        slippage_bps: 3.0,
+        spread_bps: 1.0,
+        stop_loss_pct: 2.5,
+        take_profit_pct: 5.0,
+        trailing_stop_pct: 3.0,
+        risk_per_trade_bps: 100,
+        ..
+    };
+
+    var an = kt_backtest::BacktestAnalytics { .. };
+    var ran_pine = false;
+    if contains_icase(app.script_editor_buf[..], "strategy(") {
+        var tmp_arena = kt_model::IndicatorArena { .. };
+        var inst = kt_model::IndicatorInstance { .. };
+        var ins: kt_script::PineInputSpec[8] = [kt_script::PineInputSpec { .. }; 8];
+        var inc: i64 = 0;
+        let d = kt_script::run_pine_strategy_institutional(app.script_editor_buf[..], dslice, cfg, kt_script::PineLimits { .. }, inst, tmp_arena, an, ins, inc);
+        if d.ok { ran_pine = true; }
+    }
+    if !ran_pine {
+        var lsig: f64[>..] = [];
+        var ssig: f64[>..] = [];
+        var xsig: f64[>..] = [];
+        kt_backtest::eval_ema_cross_signals(dslice, 5, 18, lsig, xsig);
+        kt_backtest::run_institutional_backtest(dslice, lsig[..], ssig[..], xsig[..], cfg, an);
+    }
+    app.bt_total_trades = an.total_trades;
+    app.bt_win_rate_pct = an.win_rate_pct;
+    app.bt_net_pnl_pct  = an.net_pnl_pct;
+    app.bt_max_dd_pct   = an.max_drawdown_pct;
+    app.bt_pf           = an.profit_factor;
+    app.bt_final_equity = an.final_equity;
+    app.bt_sharpe       = an.sharpe_ratio;
+    app.bt_sortino      = an.sortino_ratio;
+    app.bt_sqn          = an.sqn;
+    app.bt_total_fees   = an.total_fees;
+    app.bt_equity_curve.clear();
+    for v in an.equity_curve { app.bt_equity_curve.push(v); }
+    app.bt_drawdown_curve.clear();
+    for v in an.drawdown_curve { app.bt_drawdown_curve.push(v); }
+
+    var fasts: i64[>..] = [5, 9, 13];
+    var slows: i64[>..] = [18, 25, 35];
+    var grid = kt_backtest::ParamGrid2D { .. };
+    kt_backtest::run_ema_param_grid_2d(dslice, fasts[..], slows[..], cfg, grid);
+    app.pgrid_rows = grid.rows;
+    app.pgrid_cols = grid.cols;
+    app.pgrid_best_r = grid.best_r;
+    app.pgrid_best_c = grid.best_c;
+    app.pgrid_plateau = grid.plateau_score;
+    app.pgrid_p1.clear(); for v in grid.p1_vals { app.pgrid_p1.push(v); }
+    app.pgrid_p2.clear(); for v in grid.p2_vals { app.pgrid_p2.push(v); }
+    app.pgrid_sharpe.clear(); for v in grid.sharpe_grid { app.pgrid_sharpe.push(v); }
+
+    var wfo = kt_backtest::WalkForwardReport { .. };
+    kt_backtest::run_ema_walk_forward(dslice, 3, 70, fasts[..], slows[..], cfg, wfo);
+    app.wfo_fold_count = wfo.folds.len;
+    app.wfo_oos_pnl = wfo.oos_net_pnl_pct;
+    app.wfo_eff = wfo.wfe_ratio;
+
+    app.mc_report = kt_backtest::run_monte_carlo_trades(an.trades[..], 10000.0, 200, 25.0, 42);
+    let _ = ind_arena.instances.len;
+    app.bt_ready = true;
+}
+
+// On-demand P2 Verified Position Sizer + Multi-Asset Portfolio Correlation & Historical VaR/CVaR
+fn ws_compute_p2_risk_lab(app: WorkspaceApp&) {
+    let ac = clamp(app.active_cell as i64, 0, 15);
+    let cell = app.cells[ac];
+    if cell.disp_len < 10 { return; }
+    let dslice = app.disp_bars[cell.disp_start..(cell.disp_start + cell.disp_len)];
+    let entry = dslice[dslice.len - 1].close;
+    let stop = entry * 0.98;
+    let tp = entry * 1.04;
+    app.risk_plan = kt_risk::compute_fixed_risk_size(10000.0, 100, entry, stop, tp, 2.0, 0.005, true);
+
+    var r0: f64[>..] = [];
+    kt_risk::compute_returns_from_bars(dslice, r0);
+    var b1: kt_model::OHLCV[>..] = [];
+    var b2: kt_model::OHLCV[>..] = [];
+    kt_data::generate_fixture_bars("ETHUSDT", cell.timeframe[..], dslice.len, b1);
+    kt_data::generate_fixture_bars("NVDA", cell.timeframe[..], dslice.len, b2);
+    var r1: f64[>..] = [];
+    var r2: f64[>..] = [];
+    kt_risk::compute_returns_from_bars(b1[..], r1);
+    kt_risk::compute_returns_from_bars(b2[..], r2);
+
+    var flat: f64[>..] = [];
+    for v in r0 { flat.push(v); }
+    for v in r1 { flat.push(v); }
+    for v in r2 { flat.push(v); }
+    var offs: i64[>..] = [0, r0.len, r0.len + r1.len];
+    var lens: i64[>..] = [r0.len, r1.len, r2.len];
+    var wts: f64[>..] = [0.50, 0.30, 0.20];
+    var pr = kt_risk::PortfolioRiskReport { .. };
+    kt_risk::compute_portfolio_risk(flat[..], offs[..], lens[..], wts[..], 0, 365.0, pr);
+    app.pr_asset_count = pr.asset_count;
+    app.pr_var95 = pr.var_95_pct;
+    app.pr_cvar95 = pr.cvar_95_pct;
+    app.pr_var99 = pr.var_99_pct;
+    app.pr_ann_vol = pr.ann_vol_pct;
+    app.pr_corr.clear();
+    for v in pr.corr_matrix { app.pr_corr.push(v); }
+    app.risk_ready = true;
 }

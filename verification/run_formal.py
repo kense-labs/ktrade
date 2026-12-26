@@ -17,19 +17,46 @@ LOGS = ROOT / "build/formal"
 JAR = Path(os.environ.get("TLA2TOOLS_JAR", "~/.cache/model-check-design/tla2tools-1.8.0.jar")).expanduser().resolve()
 JAR_HASH = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
 CONFIGS = {"KTradeSync": (4, 2, 2, 960), "KTradeSyncLarge": (5, 3, 3, 8000)}
+OB_CONFIG = ("KTradeOrderBookSync", 5, 3, 378)
 
 # Pair implementation expressions with the corresponding SMT terms. Also
-# pin whole files, so changes to surrounding control flow invalidate a proof.
-BARS = "src/data/bar_store.k"
-OHLCV = "src/core/model/ohlcv.k"
-PROVIDERS = "src/data/live_providers.k"
-STREAM = "src/data/ws_stream.k"
-HISTORY = "src/core/drawings/drawings.k"
-REPLAY = "src/core/replay/replay.k"
-SCRIPT = "src/core/scripting/engine.k"
-WMA = "src/core/indicators/math_ops.k"
+# pin whole files (both local UI and locked kense-labs/ktrade-* packages),
+# so changes to surrounding control flow invalidate a proof.
+BARS = "pkg:ktrade_core/kt_core/data/bar_store.k"
+OHLCV = "pkg:ktrade_core/kt_core/model/ohlcv.k"
+PROVIDERS = "pkg:ktrade_data/kt_data/live_providers.k"
+STREAM = "pkg:ktrade_data/kt_data/ws_stream.k"
+HISTORY = "pkg:ktrade_core/kt_core/drawings/drawings.k"
+REPLAY = "pkg:ktrade_core/kt_core/replay/replay.k"
+SCRIPT = "pkg:ktrade_core/kt_core/scripting/engine.k"
+WMA = "pkg:ktrade_core/kt_core/indicators/math_ops.k"
+ORDERBOOK = "pkg:ktrade_core/kt_core/orderflow/orderbook.k"
+RISK = "pkg:ktrade_core/kt_core/risk/position_sizer.k"
+SIMULATOR = "pkg:ktrade_core/kt_core/backtest/simulator.k"
+PERSIST = "pkg:ktrade_data/kt_data/persistence.k"
 WORKSPACE = "src/ui/workspace_state.k"
 OVERLAYS = "src/ui/overlays.k"
+
+
+def load_locked_pkg_dirs():
+    home = Path(os.environ.get("K_HOME", "~/.klang")).expanduser().resolve()
+    pkgs = {}
+    for line in (ROOT / "k.lock").read_text().splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 5 and parts[0] == "git":
+            name, url, sha = parts[1], parts[2], parts[4]
+            repo = url.removeprefix("https://").removesuffix(".git")
+            pkgs[name] = home / "pkg" / repo / sha[:12]
+    return pkgs
+
+
+def resolve_bound_path(spec_path, pkg_dirs):
+    if spec_path.startswith("pkg:"):
+        rest = spec_path[4:]
+        pkg, rel = rest.split("/", 1)
+        require(pkg in pkg_dirs, f"Missing locked package {pkg} in k.lock")
+        return pkg_dirs[pkg] / rel
+    return ROOT / spec_path
 SOURCES = [
     ([(BARS, "let mid = lo + (hi - lo) / 2;", "lo = mid + 1;", "hi = mid;")],
      ["(+ lo (div (- hi lo) 2))", "(- hi (+ mid 1))", "(- mid lo)"]),
@@ -111,6 +138,14 @@ TLC_MUTATIONS = {
     "PersistenceProgress": (r"/\ diskVer < memVer", r"/\ diskVer <= memVer"),
 }
 
+OB_TLC_MUTATIONS = {
+    "NeverCrossed": (r"RejectCrossedSnapshot ==\n    /\ ~synced\n    /\ UNCHANGED vars",
+                     "RejectCrossedSnapshot ==\n    /\\ ~synced\n    /\\ crossed' = TRUE\n    /\\ UNCHANGED <<synced, lastId, exchangeSeq, bidCount, askCount, seqGaps>>"),
+    "SyncedHasValidSeq": (r"lastId' = exchangeSeq", "lastId' = 0"),
+    "ResyncEventuallyConverges": (r"Spec == Init /\ [][Next]_vars /\ WF_vars(ApplySnapshot)",
+                                  "Spec == Init /\\ [][Next]_vars"),
+}
+
 
 def require(condition, message):
     if not condition:
@@ -127,19 +162,22 @@ def mutate(source, old, new):
 
 
 def check_bindings():
+    pkg_dirs = load_locked_pkg_dirs()
     reviewed = json.loads(BINDINGS.read_text())
     paths = {path for anchors, _ in SOURCES for path, *_ in anchors}
-    paths.update({"src/core/storage/persistence.k", "src/ui/app_controller.k",
+    paths.update({PERSIST, ORDERBOOK, RISK, SIMULATOR, "src/ui/app_controller.k",
                   "verification/ktrade_invariants.smt2", "specs/tla/KTradeSync.tla",
-                  "specs/tla/KTradeSync.frozen"})
-    require(paths == set(reviewed), "Incomplete source bindings")
+                  "specs/tla/KTradeSync.frozen", "specs/tla/KTradeOrderBookSync.tla"})
+    require(paths == set(reviewed), f"Incomplete source bindings: {paths ^ set(reviewed)}")
     for path in sorted(paths):
-        require(digest(ROOT / path) == reviewed[path], f"Proof review required for changed source {path}")
+        resolved = resolve_bound_path(path, pkg_dirs)
+        require(resolved.is_file(), f"Missing bound source file {resolved}")
+        require(digest(resolved) == reviewed[path], f"Proof review required for changed source {path}")
     blocks = SMT.read_text().split("(push)")
     require(len(blocks) - 1 == len(SOURCES) == len(MUTATIONS) == 8, "Theorem coverage changed")
     for i, (anchors, clauses) in enumerate(SOURCES, 1):
         for path, *expressions in anchors:
-            source = (ROOT / path).read_text()
+            source = resolve_bound_path(path, pkg_dirs).read_text()
             for expression in expressions:
                 require(expression in source, f"T{i} K source anchor missing in {path}: {expression}")
         for clause in clauses:
@@ -227,11 +265,68 @@ def run_tlc(java, model, config, label, target, baseline):
           "0 states left on queue", flush=True)
 
 
+def run_ob_tlc(java):
+    label, max_seq, max_lv, baseline = OB_CONFIG
+    model = (SPECS / f"{label}.tla").read_text()
+    config = (SPECS / f"{label}.cfg").read_text()
+    for target in [None, *OB_TLC_MUTATIONS]:
+        safety = target and target != "ResyncEventuallyConverges"
+        cand_model = model
+        if target:
+            old, new = OB_TLC_MUTATIONS[target]
+            old = old.replace(r"\n", "\n")
+            cand_model = mutate(cand_model, old, new)
+        log = LOGS / f"{label}-{target or 'positive'}.log"
+        with tempfile.TemporaryDirectory(prefix="ktrade-ob-tlc-") as td:
+            (Path(td) / f"{label}.tla").write_text(cand_model)
+            (Path(td) / "case.cfg").write_text(config)
+            cmd = [java, "-Xmx256m", "-XX:ActiveProcessorCount=1", "-XX:+UseParallelGC",
+                   "-XX:ParallelGCThreads=1", "-cp", str(JAR), "tlc2.TLC", "-workers", "1", "-lncheck", "final"]
+            if safety:
+                cmd.append("-continue")
+            with log.open("w") as stream:
+                res = subprocess.run(cmd + ["-config", "case.cfg", f"{label}.tla"], cwd=td,
+                                     stdout=stream, stderr=subprocess.STDOUT, timeout=180)
+        out = log.read_text()
+        summaries = re.findall(r"^(\d+) states generated, (\d+) distinct states found, 0 states left on queue\.$", out, re.M)
+        require(len(summaries) == 1 and "Exception" not in out, f"OB TLC incomplete, see {log}")
+        generated, distinct = map(int, summaries[0])
+        if not target:
+            require(res.returncode == 0 and distinct == baseline and
+                    "Model checking completed. No error has been found." in out, f"OB positive failed, see {log}")
+        elif safety:
+            require(f"Error: Invariant {target} is violated." in out, f"OB safety mutant {target} missed, see {log}")
+        else:
+            require(res.returncode == 13 and f"Error: Temporal property {target} was violated." in out,
+                    f"OB liveness mutant {target} missed, see {log}")
+        print(f"[PASS] TLC {label} {target or 'positive'}: {generated} generated, {distinct} distinct, 0 states left on queue", flush=True)
+
+
+def run_k_native_verify():
+    env = os.environ.copy()
+    env["PATH"] = f"/opt/homebrew/bin:/usr/local/bin:{Path.home()}/.local/bin:{env.get('PATH', '')}"
+    res = subprocess.run(["k", "verify", "--offline", "--locked", "main.k", "--solver", "builtin", "--stats"],
+                         cwd=ROOT, env=env, capture_output=True, text=True, timeout=180)
+    out = res.stdout + res.stderr
+    (LOGS / "k-native-verify.log").write_text(out)
+    require(res.returncode == 0, f"k verify failed (rc={res.returncode}), see {LOGS / 'k-native-verify.log'}")
+    m_stats = re.search(r"stats:\s+functions=(\d+)\s+obligations=(\d+)\s+solver=builtin", out)
+    m_sum = re.search(r"summary:\s+compiler_proved=(\d+)\s+smt_verified=(\d+).*?counterexamples=(\d+)\s+vacuous=(\d+)\s+weak_spec=(\d+)\s+unknown=(\d+)\s+failed=(\d+)", out)
+    require(m_stats and m_sum, f"Missing k verify stats/summary, see {LOGS / 'k-native-verify.log'}")
+    obls = int(m_stats.group(2))
+    proved = int(m_sum.group(1)) + int(m_sum.group(2))
+    ce, vac, weak, unk, fail = (int(m_sum.group(i)) for i in range(3, 8))
+    require(obls >= 30 and proved == obls and ce == 0 and vac == 0 and weak == 0 and unk == 0 and fail == 0,
+            f"k verify fail-closed gate violated: obls={obls} proved={proved} ce={ce} vac={vac} weak={weak} unk={unk} fail={fail}")
+    print(f"[PASS] k verify (builtin): {proved}/{obls} obligations proved, 0 counterexamples, 0 unknown", flush=True)
+
+
 def main():
     LOGS.mkdir(parents=True, exist_ok=True)
     reviewed = digest(BINDINGS)
     configs = {name: (SPECS / f"{name}.cfg").read_text() for name in CONFIGS}
     run_z3(check_bindings())
+    run_k_native_verify()
     require(digest(JAR) == JAR_HASH, f"Unexpected TLC jar digest: {JAR}")
     java = os.environ.get("JAVA") or next((p for p in ("/opt/homebrew/opt/openjdk@21/bin/java",
                                                       "/opt/homebrew/opt/java/bin/java", shutil.which("java"))
@@ -246,11 +341,12 @@ def main():
         require([ln.strip() for ln in config.splitlines() if ln.strip()] == expected, f"Config drift in {label}")
         for target in [None, *TLC_MUTATIONS]:
             run_tlc(java, model, config, label, target, baseline)
+    run_ob_tlc(java)
     require(reviewed == digest(BINDINGS), "Reviewed source list changed during verification")
     for label, initial in configs.items():
         require(initial == (SPECS / f"{label}.cfg").read_text(), f"{label} changed during verification")
     check_bindings()  # Detect concurrent edits during an exhaustive run.
-    print("[PASS] 8 Z3 proofs, 24 SAT witnesses, 2 complete TLC graphs, 14 TLC counterexamples")
+    print("[PASS] 8 Z3 proofs, 24 SAT witnesses, k verify builtin, 3 complete TLC graphs, 17 TLC counterexamples")
 
 
 if __name__ == "__main__":

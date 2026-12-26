@@ -175,14 +175,14 @@ fn test_ws_frame_and_scrollback_and_replay_isolation() {
     let next_bar = kt_model::OHLCV {
         time: last_bar.time + app.cells[0].interval_ms,
         open: last_bar.close, high: last_bar.close * 1.02, low: last_bar.close * 0.99,
-        close: last_bar.close * 1.01, volume: 999.0,
+        close: last_bar.close * 1.01, volume: 999.0, ..
     };
     assert(kt_ui::ws_apply_live_kline(app, arena, 0, next_bar));
     assert(app.cells[0].bars_len == orig_len + 1);
     assert(app.cells[0].disp_len == 101); // Zero lookahead leakage!
 
     // Stale bar strictly older than last_t must be rejected by live kline path
-    let stale_bar = kt_model::OHLCV { time: last_bar.time - 1000, open: 1.0, high: 1.0, low: 1.0, close: 1.0, volume: 1.0 };
+    let stale_bar = kt_model::OHLCV { time: last_bar.time - 1000, open: 1.0, high: 1.0, low: 1.0, close: 1.0, volume: 1.0, .. };
     assert(!kt_ui::ws_apply_live_kline(app, arena, 0, stale_bar));
 
     // Exit replay & test historical left-edge scrollback prepend
@@ -198,14 +198,39 @@ fn test_ws_frame_and_scrollback_and_replay_isolation() {
     for i in (st + 1)..en {
         assert(app.raw_bars[i].time > app.raw_bars[i - 1].time);
     }
-    // A fixture-only symbol must not be displayed as a live exchange.
+    // An unavailable/unsupported live symbol must never silently display synthetic bars.
     app.live_mode = true;
-    kt_ui::ws_load_cell_data(app, arena, 0, "NVDA", "1h");
+    kt_ui::ws_load_cell_data(app, arena, 0, "BAD!SYM", "1h");
     assert(app.cells[0].source_label[..] == "UNAVAILABLE");
     assert(app.cells[0].bars_len == 0 && app.cells[0].disp_len == 0);
     assert(kt_ui::ws_prepend_older_bars(app, arena, 0, 120) == 0);
+
+    // P1: Verify non-time activity bars (Renko/Range/Volume) & real L2 GPU heatmap
+    app.live_mode = false;
+    kt_ui::ws_load_cell_data(app, arena, 0, "BTCUSDT", "1h");
+    app.cells[0].price_style = kt_model::price_style_from_ord(10); // Renko
+    kt_ui::ws_recompute_cell_indicators(app, arena, 0);
+    assert(app.cells[0].disp_len > 0);
+    app.cells[0].price_style = kt_model::price_style_from_ord(11); // RangeBars
+    kt_ui::ws_recompute_cell_indicators(app, arena, 0);
+    assert(app.cells[0].disp_len > 0);
+    app.cells[0].price_style = kt_model::price_style_from_ord(12); // VolumeBars
+    kt_ui::ws_recompute_cell_indicators(app, arena, 0);
+    assert(app.cells[0].disp_len > 0);
+    app.cells[0].price_style = kt_model::PriceStyle.Candles;
+    kt_ui::ws_recompute_cell_indicators(app, arena, 0);
+
     var drawings = kt_draw::DrawingStore { .. };
-    var heatmap = kt_heatmap::HeatmapSurface { .. };
+    var heatmap = kt_heatmap::HeatmapSurface { enabled: true, .. };
+    var ob = kt_orderflow::OrderBookL2 { .. };
+    let last_p = app.raw_bars[app.cells[0].bars_start + app.cells[0].bars_len - 1].close;
+    var ob_b: kt_orderflow::OrderBookLevel[>..] = [kt_orderflow::OrderBookLevel { price: last_p * 0.999, qty: 12.0, orders: 3 }];
+    var ob_a: kt_orderflow::OrderBookLevel[>..] = [kt_orderflow::OrderBookLevel { price: last_p * 1.001, qty: 9.0, orders: 2 }];
+    assert(kt_orderflow::ob_apply_snapshot(ob, "BTCUSDT", 500, 1700000000000, ob_b[..], ob_a[..]));
+    var ring = kt_heatmap::DepthHistoryRing { .. };
+    kt_heatmap::depth_ring_record(ring, ob);
+    kt_heatmap::rebuild_heatmap_from_l2(heatmap, ring, app.disp_bars[app.cells[0].disp_start..(app.cells[0].disp_start + app.cells[0].disp_len)], 0, app.cells[0].disp_len - 1, last_p * 0.95, last_p * 1.05);
+    assert(heatmap.is_live_l2 && heatmap.pixels.len > 0);
     var canvas = kt_gpu::KtCanvas { .. };
     kt_ui::ws_render_frame(app, arena, drawings, heatmap, canvas, 1024.0, 720.0, 1.0);
     assert(canvas.ops.len > 0);

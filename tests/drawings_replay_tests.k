@@ -43,7 +43,7 @@ fn test_79_drawing_catalog_and_history() {
     assert(restored.items[1].kind_id[..] == "orderblock");
 
     // Weak magnet snap test
-    let bar = kt_model::OHLCV { time: 1000, open: 100.0, high: 110.0, low: 95.0, close: 105.0, volume: 500.0 };
+    let bar = kt_model::OHLCV { time: 1000, open: 100.0, high: 110.0, low: 95.0, close: 105.0, volume: 500.0, .. };
     let snapped_p, snapped = kt_draw::snap_price_to_bar(bar, 109.2, 205.0, 250.0, 200.0, 280.0, 225.0, kt_draw::SnapMode.Weak);
     assert(snapped && abs(snapped_p - 110.0) < 0.001);
 }

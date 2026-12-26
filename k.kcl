@@ -9,9 +9,12 @@ package {
 toolchain { version = ">=0.8.3" }
 
 dependencies {
-    kgpui = { git = "kense-labs/KGPUI" version = "^1.1.2" }
-    gfx   = { git = "kense-labs/k-gfx" ref = "main" }
-    ui    = { git = "kense-labs/k-ui" ref = "main" }
+    kgpui         = { git = "kense-labs/KGPUI" version = "^1.1.2" }
+    gfx           = { git = "kense-labs/k-gfx" ref = "main" }
+    ui            = { git = "kense-labs/k-ui" ref = "main" }
+    ktrade_core   = { git = "kense-labs/ktrade-core" ref = "main" }
+    ktrade_data   = { git = "kense-labs/ktrade-data" ref = "main" }
+    ktrade_render = { git = "kense-labs/ktrade-render" ref = "main" }
 }
 
 dev_dependencies {}
@@ -63,6 +66,26 @@ tasks {
     check = {
         desc = "Typecheck all KTrade source and test files"
         run = ["make check"]
+    }
+    deps = {
+        desc = "Install locked dependencies across ktrade and all packages/ktrade-* submodules"
+        run = ["make deps"]
+    }
+    check_all = {
+        desc = "Typecheck ktrade and all packages/ktrade-* monorepo packages"
+        run = ["make check-all"]
+    }
+    test_all = {
+        desc = "Run unit and GPU tests across ktrade and all packages/ktrade-* packages"
+        run = ["make test-all"]
+    }
+    verify_all = {
+        desc = "Run native k verify + Z3 + TLC across ktrade and all packages/ktrade-* packages"
+        run = ["make verify-all"]
+    }
+    build_plugin = {
+        desc = "Build ktrade-plugin-service and ktrade-cli from packages/ktrade-plugin-service"
+        run = ["make build-plugin"]
     }
     site = {
         desc = "Build and serve the KTrade standalone Kense-style website via pure-K HTTP server"

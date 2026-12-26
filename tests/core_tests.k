@@ -51,9 +51,9 @@ fn test_format_prices_ticks_and_calendar() {
 fn test_bar_store_sort_dedupe_and_heikin_ashi() {
     var store = kt_data::BarStore { .. };
     var raw: kt_model::OHLCV[>..] = [];
-    raw.push(kt_model::OHLCV { time: 2000, open: 100.0, high: 110.0, low: 95.0, close: 105.0, volume: 10.0 });
-    raw.push(kt_model::OHLCV { time: 1000, open: 90.0,  high: 102.0, low: 88.0, close: 100.0, volume: 12.0 });
-    raw.push(kt_model::OHLCV { time: 2000, open: 100.0, high: 112.0, low: 96.0, close: 108.0, volume: 20.0 });
+    raw.push(kt_model::OHLCV { time: 2000, open: 100.0, high: 110.0, low: 95.0, close: 105.0, volume: 10.0, .. });
+    raw.push(kt_model::OHLCV { time: 1000, open: 90.0,  high: 102.0, low: 88.0, close: 100.0, volume: 12.0, .. });
+    raw.push(kt_model::OHLCV { time: 2000, open: 100.0, high: 112.0, low: 96.0, close: 108.0, volume: 20.0, .. });
     kt_data::bar_store_set(store, raw[..]);
     assert(store.bars.len == 2);
     assert(store.bars[0].time == 1000);

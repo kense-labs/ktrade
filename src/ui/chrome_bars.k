@@ -7,14 +7,8 @@ namespace kt_ui;
 
 import std;
 import math;
-import src.core.theme.palette;
-import src.core.theme.tokens;
-import src.core.i18n.i18n;
-import src.core.model.ohlcv;
-import src.core.format.format;
-import src.core.drawings.drawings;
-import src.renderer.gpu_backend;
-import .icons;
+import ktrade_core;
+import ktrade_render;
 import .workspace_state;
 
 fn tf_preset_at(idx: i64) -> const u8[:] {
@@ -226,6 +220,26 @@ fn paint_topbar(c: kt_gpu::KtCanvas&, app: WorkspaceApp&, drawings: const kt_dra
     }
     draw_icon(c, IconId.Heatmap, rx + 15.0, by + 15.0, 15.0, if heatmap.enabled { tok.accent_bright } else if hm_hov { tok.fg_bright } else { tok.fg_muted });
 
+    // Footprint Cluster Overlay Toggle (P1)
+    rx -= 30.0;
+    let fp_hov = ws_push_hit(app, rx, by + 3.0, 26.0, 24.0, HitAction.ToggleFootprint, 0, 0, 0);
+    if app.show_footprint {
+        kt_gpu::canvas_rounded_rect(c, rx, by + 3.0, 26.0, 24.0, tok.radius_sm, kt_theme::with_alpha(tok.accent, 0.22));
+    } else if fp_hov {
+        kt_gpu::canvas_rounded_rect(c, rx, by + 3.0, 26.0, 24.0, tok.radius_sm, tok.hover);
+    }
+    kt_gpu::canvas_text_vcenter(c, rx, by + 3.0, 24.0, "FP", 10.0, kt_gpu::FontWeight.SemiBold, true, if app.show_footprint { tok.accent_bright } else if fp_hov { tok.fg_bright } else { tok.fg_muted }, kt_gpu::TextAlign.Center, 26.0);
+
+    // DOM Order Book Ladder Toggle (P1)
+    rx -= 36.0;
+    let dom_hov = ws_push_hit(app, rx, by + 3.0, 32.0, 24.0, HitAction.ToggleDom, 0, 0, 0);
+    if app.show_dom {
+        kt_gpu::canvas_rounded_rect(c, rx, by + 3.0, 32.0, 24.0, tok.radius_sm, kt_theme::with_alpha(tok.accent, 0.22));
+    } else if dom_hov {
+        kt_gpu::canvas_rounded_rect(c, rx, by + 3.0, 32.0, 24.0, tok.radius_sm, tok.hover);
+    }
+    kt_gpu::canvas_text_vcenter(c, rx, by + 3.0, 24.0, "DOM", 10.0, kt_gpu::FontWeight.SemiBold, true, if app.show_dom { tok.accent_bright } else if dom_hov { tok.fg_bright } else { tok.fg_muted }, kt_gpu::TextAlign.Center, 32.0);
+
     // Live / Demo Badge Pill (with subtle pulsing live indicator dot in LIVE mode)
     let is_live = app.live_mode && ends_with(app.cells[app.active_cell].source_label[..], " LIVE");
     let badge_lbl = kt_i18n::tr(app.locale, if is_live { kt_i18n::MsgId.LiveBadge }
@@ -383,6 +397,28 @@ fn paint_bottombar(c: kt_gpu::KtCanvas&, app: WorkspaceApp&, win_w: f32, win_h: 
         kt_gpu::canvas_text_vcenter(c, x, chip_y, chip_h, lbl, 11.5, kt_gpu::FontWeight.SemiBold, false, if active || hov { tok.fg_bright } else { tok.fg_muted }, kt_gpu::TextAlign.Center, cw);
         x += cw + 2.0;
     }
+
+    // Bottom Dock Toggles: Strategy Tester & Risk/Portfolio (P2)
+    kt_gpu::canvas_fill_rect(c, x + 3.0, y0 + 11.0, 1.0, 16.0, tok.border_strong);
+    x += 9.0;
+    let st_act = match app.bottom_panel { StrategyTester => true, _ => false };
+    let st_hov = ws_push_hit(app, x, chip_y, 64.0, chip_h, HitAction.ToggleBottomPanel, 1, 0, 0);
+    if st_act {
+        kt_gpu::canvas_rounded_rect(c, x, chip_y, 64.0, chip_h, tok.radius_sm, kt_theme::with_alpha(tok.accent, 0.22));
+    } else if st_hov {
+        kt_gpu::canvas_rounded_rect(c, x, chip_y, 64.0, chip_h, tok.radius_sm, tok.hover);
+    }
+    kt_gpu::canvas_text_vcenter(c, x, chip_y, chip_h, "Strategy", 11.0, kt_gpu::FontWeight.SemiBold, false, if st_act { tok.accent_bright } else if st_hov { tok.fg_bright } else { tok.fg_muted }, kt_gpu::TextAlign.Center, 64.0);
+    x += 66.0;
+
+    let rk_act = match app.bottom_panel { RiskPortfolio => true, _ => false };
+    let rk_hov = ws_push_hit(app, x, chip_y, 40.0, chip_h, HitAction.ToggleBottomPanel, 2, 0, 0);
+    if rk_act {
+        kt_gpu::canvas_rounded_rect(c, x, chip_y, 40.0, chip_h, tok.radius_sm, kt_theme::with_alpha(tok.accent, 0.22));
+    } else if rk_hov {
+        kt_gpu::canvas_rounded_rect(c, x, chip_y, 40.0, chip_h, tok.radius_sm, tok.hover);
+    }
+    kt_gpu::canvas_text_vcenter(c, x, chip_y, chip_h, "Risk", 11.0, kt_gpu::FontWeight.SemiBold, false, if rk_act { tok.accent_bright } else if rk_hov { tok.fg_bright } else { tok.fg_muted }, kt_gpu::TextAlign.Center, 40.0);
 
     // Right: Clock/TZ | Session | % | log | auto | Gear
     let cell = app.cells[app.active_cell];
@@ -998,5 +1034,143 @@ fn paint_floating_bars(c: kt_gpu::KtCanvas&, app: WorkspaceApp&, drawings: const
         let th = ws_push_hit(app, sx, dy + 4.0, 26.0, 26.0, HitAction.DrawingDeleteSel, 0, 0, 2);
         if th { kt_gpu::canvas_rounded_rect(c, sx, dy + 4.0, 26.0, 26.0, 4.0, tok.hover); }
         draw_icon(c, IconId.Trash, sx + 13.0, dy + 17.0, 14.0, if th { tok.danger } else { tok.fg });
+    }
+}
+
+// ── 6. COLLAPSIBLE BOTTOM ANALYTICS DOCK (P2: Strategy Tester + Risk & Portfolio VaR) ──
+fn paint_bottom_dock(c: kt_gpu::KtCanvas&, app: WorkspaceApp&, win_w: f32, win_h: f32) {
+    let dh = ws_bottom_dock_h(app, win_h);
+    if dh <= 1.0 { return; }
+    let tok = app.tokens;
+    let left_w: f32 = if app.toolbar_collapsed { 14.0 } else { kt_theme::DRAWING_TOOLBAR_W };
+    let right_dock: f32 = match app.side_panel { None => 0.0, _ => app.side_panel_w };
+    let dx = left_w;
+    let dw = max(160.0, win_w - left_w - kt_theme::SIDEBAR_W - right_dock);
+    let dy = win_h - kt_theme::BOTTOMBAR_H - dh;
+
+    kt_gpu::canvas_fill_rect(c, dx, dy, dw, dh, tok.bg);
+    kt_gpu::canvas_fill_rect(c, dx, dy, dw, 1.0, tok.border_strong);
+
+    let tab_h: f32 = 28.0;
+    kt_gpu::canvas_fill_rect(c, dx, dy + 1.0, dw, tab_h - 1.0, tok.surface_sunken);
+    kt_gpu::canvas_fill_rect(c, dx, dy + tab_h, dw, 1.0, tok.border_soft);
+
+    let is_st = match app.bottom_panel { StrategyTester => true, _ => false };
+    let is_rk = match app.bottom_panel { RiskPortfolio => true, _ => false };
+
+    let t1_h = ws_push_hit(app, dx + 8.0, dy + 3.0, 152.0, 22.0, HitAction.ToggleBottomPanel, 1, 0, 1);
+    if is_st { kt_gpu::canvas_rounded_rect(c, dx + 8.0, dy + 3.0, 152.0, 22.0, 4.0, kt_theme::with_alpha(tok.accent, 0.22)); }
+    else if t1_h { kt_gpu::canvas_rounded_rect(c, dx + 8.0, dy + 3.0, 152.0, 22.0, 4.0, tok.hover); }
+    kt_gpu::canvas_text_vcenter(c, dx + 8.0, dy + 3.0, 22.0, "Strategy Tester (P2)", 11.0, kt_gpu::FontWeight.SemiBold, false, if is_st { tok.accent_bright } else { tok.fg_muted }, kt_gpu::TextAlign.Center, 152.0);
+
+    let t2_h = ws_push_hit(app, dx + 166.0, dy + 3.0, 148.0, 22.0, HitAction.ToggleBottomPanel, 2, 0, 1);
+    if is_rk { kt_gpu::canvas_rounded_rect(c, dx + 166.0, dy + 3.0, 148.0, 22.0, 4.0, kt_theme::with_alpha(tok.accent, 0.22)); }
+    else if t2_h { kt_gpu::canvas_rounded_rect(c, dx + 166.0, dy + 3.0, 148.0, 22.0, 4.0, tok.hover); }
+    kt_gpu::canvas_text_vcenter(c, dx + 166.0, dy + 3.0, 22.0, "Risk & Portfolio VaR", 11.0, kt_gpu::FontWeight.SemiBold, false, if is_rk { tok.accent_bright } else { tok.fg_muted }, kt_gpu::TextAlign.Center, 148.0);
+
+    if is_st {
+        let run_h = ws_push_hit(app, dx + dw - 104.0, dy + 4.0, 68.0, 20.0, HitAction.RunInstitutionalBacktest, 0, 0, 1);
+        kt_gpu::canvas_rounded_rect(c, dx + dw - 104.0, dy + 4.0, 68.0, 20.0, 4.0, if run_h { tok.accent_bright } else { tok.accent });
+        kt_gpu::canvas_text_vcenter(c, dx + dw - 104.0, dy + 4.0, 20.0, "Re-Run", 10.5, kt_gpu::FontWeight.SemiBold, false, tok.fg_on_fill, kt_gpu::TextAlign.Center, 68.0);
+    }
+
+    let cls_h = ws_push_hit(app, dx + dw - 28.0, dy + 4.0, 22.0, 20.0, HitAction.ToggleBottomPanel, 0, 0, 1);
+    if cls_h { kt_gpu::canvas_rounded_rect(c, dx + dw - 28.0, dy + 4.0, 22.0, 20.0, 4.0, tok.hover); }
+    kt_gpu::canvas_text_vcenter(c, dx + dw - 28.0, dy + 4.0, 20.0, "x", 11.0, kt_gpu::FontWeight.SemiBold, true, if cls_h { tok.fg_bright } else { tok.fg_muted }, kt_gpu::TextAlign.Center, 22.0);
+
+    let body_y = dy + tab_h + 6.0;
+    let body_h = max(48.0, dh - tab_h - 12.0);
+    if is_st {
+        let eq_w = max(180.0, (dw - 18.0) * 0.66);
+        let hm_x = dx + 6.0 + eq_w + 6.0;
+        let hm_w = max(120.0, dw - eq_w - 18.0);
+        var an = kt_backtest::BacktestAnalytics {
+            total_trades: app.bt_total_trades,
+            win_rate_pct: app.bt_win_rate_pct,
+            net_pnl_pct: app.bt_net_pnl_pct,
+            max_drawdown_pct: app.bt_max_dd_pct,
+            profit_factor: app.bt_pf,
+            final_equity: app.bt_final_equity,
+            sharpe_ratio: app.bt_sharpe,
+            sortino_ratio: app.bt_sortino,
+            sqn: app.bt_sqn,
+            total_fees: app.bt_total_fees,
+            ..
+        };
+        for v in app.bt_equity_curve { an.equity_curve.push(v); }
+        for v in app.bt_drawdown_curve { an.drawdown_curve.push(v); }
+        var grid = kt_backtest::ParamGrid2D {
+            rows: app.pgrid_rows,
+            cols: app.pgrid_cols,
+            best_r: app.pgrid_best_r,
+            best_c: app.pgrid_best_c,
+            plateau_score: app.pgrid_plateau,
+            ..
+        };
+        for v in app.pgrid_p1 { grid.p1_vals.push(v); }
+        for v in app.pgrid_p2 { grid.p2_vals.push(v); }
+        for v in app.pgrid_sharpe { grid.sharpe_grid.push(v); }
+
+        let wfo_ok = app.wfo_fold_count > 0;
+        let mc_ok = app.mc_report.runs > 0;
+        kt_render::paint_equity_drawdown_panel(
+            c, tok, dx + 6.0, body_y, eq_w, body_h, an,
+            wfo_ok, app.wfo_oos_pnl, app.wfo_eff,
+            mc_ok, app.mc_report.ruin_prob_pct, app.mc_report.dd_p95_pct,
+        );
+        kt_render::paint_param_heatmap_2d(c, tok, hm_x, body_y, hm_w, body_h, grid);
+    } else if is_rk {
+        let card_w = max(200.0, (dw - 18.0) * 0.46);
+        let mat_x = dx + 6.0 + card_w + 6.0;
+        let mat_w = max(140.0, dw - card_w - 18.0);
+
+        kt_gpu::canvas_fill_rect(c, dx + 6.0, body_y, card_w, body_h, tok.surface);
+        kt_gpu::canvas_stroke_rect(c, dx + 6.0, body_y, card_w, body_h, 1.0, tok.border_soft);
+        kt_gpu::canvas_fill_rect(c, dx + 7.0, body_y + 1.0, card_w - 2.0, 24.0, tok.surface_sunken);
+        kt_gpu::canvas_text_vcenter(c, dx + 14.0, body_y + 1.0, 24.0, "VERIFIED POSITION SIZER (k verify proved)  |  CB: ARMED", 10.0, kt_gpu::FontWeight.SemiBold, true, tok.up, kt_gpu::TextAlign.Left, card_w - 16.0);
+
+        let rp = app.risk_plan;
+        var l1: u8[>..] = [];
+        l1.append("Equity: $10,000  |  Risk Cap: 1.00% ($");
+        kt_format::format_fixed(l1, rp.risk_amount, 2, false, false);
+        l1.append(")  |  R:R ");
+        kt_format::format_fixed(l1, rp.rr_ratio, 2, false, false);
+        l1.push('x');
+
+        var l2: u8[>..] = [];
+        l2.append("Qty: ");
+        kt_format::format_fixed(l2, rp.qty, 4, false, false);
+        l2.append("  |  Notional: $");
+        kt_format::format_fixed(l2, rp.notional, 2, false, false);
+        l2.append("  |  Margin (2x): $");
+        kt_format::format_fixed(l2, rp.margin_required, 2, false, false);
+
+        var l3: u8[>..] = [];
+        l3.append("Isolated Liq Price: ");
+        kt_format::format_fixed(l3, rp.liq_price, 2, false, false);
+        l3.append("  |  Eff Lev: ");
+        kt_format::format_fixed(l3, rp.effective_lev, 2, false, false);
+        l3.append("x  |  Allowed: ");
+        l3.append(if rp.allowed { "YES" } else { "NO" });
+
+        kt_gpu::canvas_text_vcenter(c, dx + 14.0, body_y + 34.0, 22.0, l1[..], 11.0, kt_gpu::FontWeight.Medium, true, tok.fg_bright, kt_gpu::TextAlign.Left, card_w - 20.0);
+        kt_gpu::canvas_text_vcenter(c, dx + 14.0, body_y + 62.0, 22.0, l2[..], 11.0, kt_gpu::FontWeight.Regular, true, tok.fg, kt_gpu::TextAlign.Left, card_w - 20.0);
+        kt_gpu::canvas_text_vcenter(c, dx + 14.0, body_y + 90.0, 22.0, l3[..], 11.0, kt_gpu::FontWeight.Regular, true, if rp.allowed { tok.up } else { tok.danger }, kt_gpu::TextAlign.Left, card_w - 20.0);
+
+        var sym0: u8[..16] = "";
+        let tk = app.cells[clamp(app.active_cell as i64, 0, 15)].symbol.ticker[..];
+        let take_l = min(tk.len, 10);
+        sym0.append(tk[0..take_l]);
+        var lbls: u8[..16][3] = [sym0, "ETHUSDT", "NVDA"];
+        var pr = kt_risk::PortfolioRiskReport {
+            asset_count: app.pr_asset_count,
+            var_95_pct: app.pr_var95,
+            cvar_95_pct: app.pr_cvar95,
+            var_99_pct: app.pr_var99,
+            ann_vol_pct: app.pr_ann_vol,
+            ..
+        };
+        for v in app.pr_corr { pr.corr_matrix.push(v); }
+        kt_render::paint_correlation_matrix(c, tok, mat_x, body_y, mat_w, body_h, pr, lbls[..]);
     }
 }

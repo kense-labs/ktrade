@@ -268,5 +268,29 @@ fn main() {
     assert(kt_i18n::locale_to_index(app.locale) == 3);
     assert(click_action(app, ind_arena, drawings, heatmap, canvas, kt_ui::HitAction.CloseOverlay));
 
-    write_stdout("ui_headless_tests passed (19/19)\n");
+    // 20. P1 DOM/Footprint topbar toggles + P2 Collapsible Bottom Analytics Dock (Strategy Tester & Risk/VaR)
+    kt_ui::ws_on_key_down(app, drawings, "Escape", false, false, 1440.0, 900.0);
+    kt_ui::ws_set_layout(app, ind_arena, 1, 1, 1440.0, 900.0);
+    kt_ui::ws_render_frame(app, ind_arena, drawings, heatmap, canvas, 1440.0, 900.0, 1.0);
+    let full_cell_h = app.cells[0].rect_h;
+    assert(!app.show_dom && !app.show_footprint);
+    assert(click_action(app, ind_arena, drawings, heatmap, canvas, kt_ui::HitAction.ToggleDom));
+    assert(app.show_dom);
+    assert(click_action(app, ind_arena, drawings, heatmap, canvas, kt_ui::HitAction.ToggleFootprint));
+    assert(app.show_footprint);
+    // Open Strategy Tester dock -> verifies chart shrinks cleanly & P2 backtest + grid + WFO + MC computed
+    assert(click_action(app, ind_arena, drawings, heatmap, canvas, kt_ui::HitAction.ToggleBottomPanel, true, 1));
+    kt_ui::ws_render_frame(app, ind_arena, drawings, heatmap, canvas, 1440.0, 900.0, 1.0);
+    assert(app.bt_ready && app.bt_equity_curve.len > 10 && app.pgrid_rows == 3 && app.wfo_fold_count == 3 && app.mc_report.runs == 200);
+    assert(app.cells[0].rect_h < full_cell_h - 150.0);
+    // Switch to Risk & Portfolio VaR dock -> verifies verified sizer & 3x3 correlation matrix
+    assert(click_action(app, ind_arena, drawings, heatmap, canvas, kt_ui::HitAction.ToggleBottomPanel, true, 2));
+    kt_ui::ws_render_frame(app, ind_arena, drawings, heatmap, canvas, 1440.0, 900.0, 1.0);
+    assert(app.risk_ready && app.risk_plan.allowed && app.pr_asset_count == 3 && app.pr_corr.len == 9);
+    // Collapse bottom dock -> verifies original chart height fully restored
+    assert(click_action(app, ind_arena, drawings, heatmap, canvas, kt_ui::HitAction.ToggleBottomPanel, true, 0));
+    kt_ui::ws_render_frame(app, ind_arena, drawings, heatmap, canvas, 1440.0, 900.0, 1.0);
+    assert(abs(app.cells[0].rect_h - full_cell_h) < 0.5);
+
+    write_stdout("ui_headless_tests passed (20/20)\n");
 }

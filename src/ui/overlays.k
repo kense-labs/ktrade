@@ -7,15 +7,8 @@ namespace kt_ui;
 
 import std;
 import math;
-import src.core.theme.palette;
-import src.core.theme.tokens;
-import src.core.i18n.i18n;
-import src.core.model.ohlcv;
-import src.core.format.format;
-import src.core.indicators.catalog;
-import src.core.drawings.drawings;
-import src.renderer.gpu_backend;
-import .icons;
+import ktrade_core;
+import ktrade_render;
 import .workspace_state;
 import .chrome_bars;
 
@@ -141,9 +134,9 @@ fn paint_overlays_and_toasts(c: kt_gpu::KtCanvas&, app: WorkspaceApp&, drawings:
             let x: f32 = 340.0;
             let y: f32 = kt_theme::TOPBAR_H + 5.0;
             let w: f32 = 236.0;
-            let h: f32 = 376.0;
+            let h: f32 = 478.0;
             paint_popover_box(c, tok, x, y, w, h, 10.0);
-            let names: (const u8[:])[10] = [
+            let names: (const u8[:])[13] = [
                 kt_i18n::tr(app.locale, kt_i18n::MsgId.StyleCandles),
                 kt_i18n::tr(app.locale, kt_i18n::MsgId.StyleHollowCandles),
                 kt_i18n::tr(app.locale, kt_i18n::MsgId.StyleBars),
@@ -154,21 +147,22 @@ fn paint_overlays_and_toasts(c: kt_gpu::KtCanvas&, app: WorkspaceApp&, drawings:
                 kt_i18n::tr(app.locale, kt_i18n::MsgId.StyleBaseline),
                 kt_i18n::tr(app.locale, kt_i18n::MsgId.StyleColumns),
                 kt_i18n::tr(app.locale, kt_i18n::MsgId.StyleHeikinAshi),
+                "Renko",
+                "Range Bars",
+                "Volume Bars",
             ];
-            let cur_ord: i64 = match app.cells[app.active_cell].price_style {
-                Candles => 0, HollowCandles => 1, Bars => 2, Line => 3, LineMarkers => 4,
-                StepLine => 5, Area => 6, Baseline => 7, Columns => 8, HeikinAshi => 9,
-            };
+            let cur_ord: i64 = kt_model::price_style_ord(app.cells[app.active_cell].price_style);
             var ry = y + 8.0;
             kt_gpu::canvas_text_vcenter(c, x + 14.0, ry, 18.0, "CHART STYLE", 11.0, kt_gpu::FontWeight.SemiBold, false, kt_theme::with_alpha(tok.fg, 0.72));
             ry += 22.0;
-            for i in 0..10 {
+            for i in 0..13 {
                 let is_cur = (cur_ord == i);
                 let hov = ws_push_hit(app, x + 6.0, ry, w - 12.0, 32.0, HitAction.SelectPriceStyle, i, 0, 2);
                 if is_cur { paint_active_row_bg(c, tok, x + 6.0, ry, w - 12.0, 32.0, 7.0); }
                 else if hov { kt_gpu::canvas_rounded_rect(c, x + 6.0, ry, w - 12.0, 32.0, 7.0, tok.hover_strong); }
                 let bf, bb, ic = menu_badge_colors(tok, is_cur, hov);
-                draw_menu_icon_badge(c, x + 12.0, ry + 4.0, 24.0, price_style_icon(i), 13.5, ic, bf, bb);
+                let ico = if i < 10 { price_style_icon(i) } else { IconId.Candles };
+                draw_menu_icon_badge(c, x + 12.0, ry + 4.0, 24.0, ico, 13.5, ic, bf, bb);
                 kt_gpu::canvas_text_vcenter(c, x + 44.0, ry, 32.0, names[i], 12.5, kt_gpu::FontWeight.Medium, false, if is_cur { active_row_fg(tok) } else { tok.fg_bright });
                 if is_cur { draw_icon(c, IconId.Check, x + w - 20.0, ry + 16.0, 12.0, active_row_fg(tok)); }
                 ry += 34.0;
